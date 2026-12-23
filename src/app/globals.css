@@ -1,0 +1,571 @@
+@import "tailwindcss";
+
+:root {
+  --bg-canvas: #f7f9f4;
+  --surface: #ffffff;
+  --surface-tint: #f1f6eb;
+  --border-subtle: #e5ece0;
+  --ink-primary: #1e3d13;
+  --ink-body: #2d4026;
+  --ink-secondary: #5c6e55;
+  --brand-green: #46b11d;
+  --brand-green-hover: #3a9616;
+  --brand-moss: #1e3d13;
+  --coin-gold: #f59e0b;
+  --streak-orange: #ea580c;
+}
+
+html,
+body {
+  background-color: var(--bg-canvas);
+  color: var(--ink-primary);
+  font-family: "Nunito", "Be Vietnam Pro", "SF Pro Rounded", ui-rounded, system-ui,
+    -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow-x: hidden;
+}
+
+button:focus:not(:focus-visible),
+a:focus:not(:focus-visible) {
+  outline: none;
+}
+
+button,
+a,
+[role="button"] {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.safe-top {
+  padding-top: max(1rem, env(safe-area-inset-top));
+}
+
+.safe-bottom {
+  padding-bottom: max(1.25rem, env(safe-area-inset-bottom));
+}
+
+.moss-hero-card {
+  background: linear-gradient(135deg, #254b18 0%, #1e3d13 62%, #16300e 100%);
+}
+
+/* === UI FEEDBACK KEYFRAMES === */
+@keyframes pin-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-8px);
+  }
+  40% {
+    transform: translateX(8px);
+  }
+  60% {
+    transform: translateX(-5px);
+  }
+  80% {
+    transform: translateX(5px);
+  }
+}
+
+.animate-pin-shake {
+  animation: pin-shake 0.36s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+@keyframes celebrate-pop {
+  0% {
+    transform: scale(0.96);
+    opacity: 0.78;
+  }
+  55% {
+    transform: scale(1.02);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.animate-celebrate-pop {
+  animation: celebrate-pop 0.32s ease-out both;
+}
+
+@keyframes toast-slide-up {
+  0% {
+    transform: translate(-50%, 16px);
+    opacity: 0;
+  }
+  100% {
+    transform: translate(-50%, 0);
+    opacity: 1;
+  }
+}
+
+.animate-toast-up {
+  animation: toast-slide-up 0.24s ease-out both;
+}
+
+/* === 1. AMBIENT IDLE MASCOT & GARDEN MOTION === */
+@keyframes gentle-bob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+.animate-gentle-bob {
+  animation: gentle-bob 3.2s ease-in-out infinite;
+}
+
+@keyframes hero-float {
+  0%,
+  100% {
+    transform: translateY(0) rotate(0deg) scale(1);
+  }
+  22% {
+    transform: translateY(-6px) rotate(-1.2deg) scale(1.015);
+  }
+  48% {
+    transform: translateY(-1px) rotate(2.2deg) scale(1);
+  }
+  74% {
+    transform: translateY(-7px) rotate(-1.6deg) scale(1.02);
+  }
+}
+
+.animate-hero-float {
+  animation: hero-float 7s ease-in-out infinite;
+}
+
+@keyframes eye-blink {
+  0%,
+  44%,
+  48%,
+  92%,
+  96%,
+  100% {
+    transform: scaleY(1);
+  }
+  46%,
+  94% {
+    transform: scaleY(0.1);
+  }
+}
+
+.animate-eye-blink {
+  animation: eye-blink 6.8s ease-in-out infinite;
+}
+
+@keyframes leaf-sway {
+  0%,
+  100% {
+    transform: rotate(-3.5deg);
+  }
+  50% {
+    transform: rotate(3.5deg);
+  }
+}
+
+.animate-leaf-sway {
+  animation: leaf-sway 2.8s ease-in-out infinite;
+}
+
+@keyframes coin-charm-bob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+}
+
+.animate-coin-charm {
+  animation: coin-charm-bob 2.6s ease-in-out infinite;
+}
+
+@keyframes cloud-drift {
+  0%,
+  100% {
+    transform: translateX(-12px);
+  }
+  50% {
+    transform: translateX(14px);
+  }
+}
+
+.animate-cloud-drift {
+  animation: cloud-drift 13s ease-in-out infinite;
+}
+
+.animate-cloud-drift-slow {
+  animation: cloud-drift 19s ease-in-out infinite reverse;
+}
+
+@keyframes sun-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-sun-spin {
+  animation: sun-spin 28s linear infinite;
+}
+
+@keyframes sun-breathe {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.72;
+  }
+  50% {
+    transform: scale(1.1);
+    opacity: 0.92;
+  }
+}
+
+.animate-sun-breathe {
+  animation: sun-breathe 4.4s ease-in-out infinite;
+}
+
+/* === 2. INTERACTIVE TAP & PET BOUNCE + SPARKLE PARTICLES === */
+@keyframes pet-bounce {
+  0% {
+    transform: scale(1) rotate(0deg) translateY(0);
+  }
+  34% {
+    transform: scale(1.12) rotate(4deg) translateY(-8px);
+  }
+  68% {
+    transform: scale(0.96) rotate(-2deg) translateY(2px);
+  }
+  100% {
+    transform: scale(1) rotate(0deg) translateY(0);
+  }
+}
+
+.animate-pet-bounce {
+  animation: pet-bounce 0.42s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+@keyframes sparkle-burst {
+  0% {
+    transform: translate(0, 0) scale(0.3) rotate(0deg);
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate(var(--tx, 0px), var(--ty, -40px)) scale(1.05) rotate(var(--rot, 25deg));
+    opacity: 0;
+  }
+}
+
+.animate-sparkle-burst {
+  animation: sparkle-burst 0.65s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes speech-pop {
+  0% {
+    transform: scale(0.94) translateY(4px);
+    opacity: 0.65;
+  }
+  100% {
+    transform: scale(1) translateY(0);
+    opacity: 1;
+  }
+}
+
+.animate-speech-pop {
+  animation: speech-pop 0.24s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+/* === 3. PRIMARY CTA SOFT PULSE & BADGE HOP === */
+@keyframes cta-pulse-soft {
+  0%,
+  100% {
+    box-shadow: 0 4px 0 0 #2f8211, 0 0 0 0 rgba(70, 177, 29, 0.34);
+  }
+  50% {
+    box-shadow: 0 4px 0 0 #2f8211, 0 0 0 9px rgba(70, 177, 29, 0);
+  }
+}
+
+.animate-cta-pulse {
+  animation: cta-pulse-soft 2.6s ease-in-out infinite;
+}
+
+@keyframes badge-hop {
+  0%,
+  72%,
+  100% {
+    transform: translateY(0) scale(1);
+  }
+  82% {
+    transform: translateY(-4px) scale(1.08);
+  }
+  91% {
+    transform: translateY(0) scale(0.96);
+  }
+}
+
+.animate-badge-hop {
+  animation: badge-hop 2.4s ease-in-out infinite;
+}
+
+/* === 4. PROGRESS BAR SHIMMER & COIN POP === */
+@keyframes progress-shimmer {
+  0% {
+    transform: translateX(-140%) skewX(-20deg);
+  }
+  55%,
+  100% {
+    transform: translateX(320%) skewX(-20deg);
+  }
+}
+
+.animate-progress-shimmer {
+  animation: progress-shimmer 2.8s ease-in-out infinite;
+}
+
+@keyframes coin-pop {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.12);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.animate-coin-pop {
+  animation: coin-pop 0.38s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+/* === 5. FLOATING MEADOW FIREFLIES / LIGHT PARTICLES === */
+@keyframes firefly-float {
+  0% {
+    transform: translate(0, 0) scale(0.6);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.85;
+  }
+  50% {
+    transform: translate(var(--fx, 10px), -55px) scale(1);
+    opacity: 0.95;
+  }
+  85% {
+    opacity: 0.55;
+  }
+  100% {
+    transform: translate(calc(var(--fx, 10px) * -0.5), -115px) scale(0.45);
+    opacity: 0;
+  }
+}
+
+.animate-firefly {
+  animation: firefly-float var(--fdur, 6s) ease-in-out var(--fdelay, 0s) infinite;
+}
+
+/* === 6. LAYER 2 — DEFERRED CELEBRATION (GIFT BOX, FLYING COINS, CONFETTI) === */
+@keyframes gift-bob {
+  0%,
+  100% {
+    transform: translateY(0) rotate(-2deg);
+  }
+  50% {
+    transform: translateY(-6px) rotate(2.5deg);
+  }
+}
+
+.animate-gift-bob {
+  animation: gift-bob 2.2s ease-in-out infinite;
+}
+
+@keyframes gift-shake-open {
+  0% {
+    transform: scale(1) rotate(0deg);
+  }
+  15% {
+    transform: scale(1.08) rotate(-10deg);
+  }
+  30% {
+    transform: scale(1.1) rotate(10deg);
+  }
+  45% {
+    transform: scale(1.12) rotate(-8deg);
+  }
+  60% {
+    transform: scale(1.15) rotate(8deg);
+  }
+  80% {
+    transform: scale(1.26) translateY(-8px) rotate(0deg);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(0.4) translateY(-18px);
+    opacity: 0;
+  }
+}
+
+.animate-gift-open {
+  animation: gift-shake-open 0.62s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+}
+
+@keyframes coin-fly-arc {
+  0% {
+    transform: translate(0, 0) scale(0.4) rotate(0deg);
+    opacity: 0;
+  }
+  15% {
+    transform: translate(calc(var(--cx, 0px) * 0.25), calc(var(--cy, -120px) * 0.15 - 24px))
+      scale(1.12) rotate(90deg);
+    opacity: 1;
+  }
+  75% {
+    transform: translate(calc(var(--cx, 0px) * 0.85), calc(var(--cy, -120px) * 0.85 - 12px))
+      scale(0.95) rotate(270deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(var(--cx, 0px), var(--cy, -120px)) scale(0.45) rotate(360deg);
+    opacity: 0;
+  }
+}
+
+.animate-coin-fly {
+  animation: coin-fly-arc 0.9s cubic-bezier(0.22, 1, 0.36, 1) var(--cdelay, 0ms) forwards;
+}
+
+@keyframes celebrate-jump {
+  0%,
+  100% {
+    transform: translateY(0) scale(1) rotate(0deg);
+  }
+  18% {
+    transform: translateY(-20px) scale(1.1, 0.95) rotate(-4deg);
+  }
+  36% {
+    transform: translateY(2px) scale(0.96, 1.04) rotate(2deg);
+  }
+  56% {
+    transform: translateY(-16px) scale(1.08, 0.97) rotate(4deg);
+  }
+  74% {
+    transform: translateY(1px) scale(0.98, 1.02) rotate(-1deg);
+  }
+  88% {
+    transform: translateY(-6px) scale(1.03) rotate(0deg);
+  }
+}
+
+.animate-celebrate-jump {
+  animation: celebrate-jump 1.55s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+@keyframes celebrate-halo {
+  0% {
+    transform: scale(0.65);
+    opacity: 0;
+  }
+  25% {
+    transform: scale(1.08);
+    opacity: 0.9;
+  }
+  75% {
+    transform: scale(1.22);
+    opacity: 0.6;
+  }
+  100% {
+    transform: scale(1.38);
+    opacity: 0;
+  }
+}
+
+.animate-celebrate-halo {
+  animation: celebrate-halo 1.85s ease-out forwards;
+}
+
+@keyframes confetti-burst {
+  0% {
+    transform: translate(0, 0) scale(0.3) rotate(0deg);
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  72% {
+    transform: translate(var(--tx, 0px), var(--ty, -60px)) scale(1.05) rotate(var(--rot, 120deg));
+    opacity: 1;
+  }
+  100% {
+    transform: translate(calc(var(--tx, 0px) * 1.15), calc(var(--ty, -60px) + 36px)) scale(0.6)
+      rotate(calc(var(--rot, 120deg) + 80deg));
+    opacity: 0;
+  }
+}
+
+.animate-confetti-burst {
+  animation: confetti-burst 1.35s cubic-bezier(0.16, 1, 0.3, 1) var(--pdelay, 0ms) forwards;
+}
+
+@keyframes shimmer-boost {
+  0% {
+    transform: translateX(-140%) skewX(-20deg);
+  }
+  100% {
+    transform: translateX(320%) skewX(-20deg);
+  }
+}
+
+.animate-shimmer-boost {
+  animation: shimmer-boost 0.85s ease-out 2;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-pin-shake,
+  .animate-celebrate-pop,
+  .animate-toast-up,
+  .animate-gentle-bob,
+  .animate-hero-float,
+  .animate-eye-blink,
+  .animate-leaf-sway,
+  .animate-coin-charm,
+  .animate-cloud-drift,
+  .animate-cloud-drift-slow,
+  .animate-sun-spin,
+  .animate-sun-breathe,
+  .animate-pet-bounce,
+  .animate-sparkle-burst,
+  .animate-speech-pop,
+  .animate-cta-pulse,
+  .animate-badge-hop,
+  .animate-progress-shimmer,
+  .animate-coin-pop,
+  .animate-firefly,
+  .animate-gift-bob,
+  .animate-gift-open,
+  .animate-coin-fly,
+  .animate-celebrate-jump,
+  .animate-celebrate-halo,
+  .animate-confetti-burst,
+  .animate-shimmer-boost {
+    animation: none !important;
+  }
+  * {
+    transition-duration: 0.01ms !important;
+  }
+}

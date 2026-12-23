@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 220" width="320" height="220">
+  <rect width="320" height="220" rx="24" fill="#ECFDF5"/>
+  <rect x="24" y="170" width="272" height="18" rx="9" fill="#A7F3D0"/>
+  <!-- Wheels -->
+  <circle cx="102" cy="142" r="34" fill="none" stroke="#1E293B" stroke-width="10"/>
+  <circle cx="102" cy="142" r="10" fill="#F59E0B"/>
+  <circle cx="218" cy="142" r="34" fill="none" stroke="#1E293B" stroke-width="10"/>
+  <circle cx="218" cy="142" r="10" fill="#F59E0B"/>
+  <!-- Frame -->
+  <path d="M102 142 L148 92 L202 92 L160 142 Z" fill="none" stroke="#0D9488" stroke-width="10" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M218 142 L196 76 L216 70" fill="none" stroke="#0D9488" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M138 76 L158 76" stroke="#1E293B" stroke-width="10" stroke-linecap="round"/>
+  <path d="M148 92 L144 76" stroke="#475569" stroke-width="8" stroke-linecap="round"/>
+  <!-- Basket -->
+  <rect x="206" y="84" width="34" height="26" rx="5" fill="#F59E0B"/>
+</svg>

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 220" width="320" height="220">
+  <rect width="320" height="220" rx="24" fill="#FEF3C7"/>
+  <!-- Stacked colorful books -->
+  <rect x="64" y="140" width="192" height="34" rx="8" fill="#2563EB"/>
+  <rect x="78" y="148" width="164" height="18" rx="4" fill="#DBEAFE"/>
+  <rect x="76" y="106" width="168" height="34" rx="8" fill="#10B981"/>
+  <rect x="90" y="114" width="140" height="18" rx="4" fill="#D1FAE5"/>
+  <rect x="90" y="72" width="140" height="34" rx="8" fill="#F97316"/>
+  <rect x="104" y="80" width="112" height="18" rx="4" fill="#FFEDD5"/>
+  <!-- Star sparkle -->
+  <circle cx="242" cy="54" r="12" fill="#F59E0B"/>
+  <circle cx="72" cy="64" r="8" fill="#FB923C"/>
+</svg>

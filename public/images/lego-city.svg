@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 220" width="320" height="220">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#E0F2FE"/>
+      <stop offset="100%" stop-color="#F0F9FF"/>
+    </linearGradient>
+  </defs>
+  <rect width="320" height="220" rx="24" fill="url(#sky)"/>
+  <!-- Sun -->
+  <circle cx="268" cy="46" r="20" fill="#FDE047"/>
+  <!-- Clouds -->
+  <g fill="#FFFFFF" opacity="0.9">
+    <ellipse cx="64" cy="48" rx="22" ry="12"/>
+    <ellipse cx="82" cy="44" rx="16" ry="12"/>
+    <ellipse cx="204" cy="54" rx="20" ry="10"/>
+  </g>
+  <!-- Ground baseplate -->
+  <rect x="24" y="168" width="272" height="22" rx="8" fill="#10B981"/>
+  <g fill="#34D399">
+    <rect x="38" y="162" width="16" height="6" rx="2"/>
+    <rect x="64" y="162" width="16" height="6" rx="2"/>
+    <rect x="240" y="162" width="16" height="6" rx="2"/>
+    <rect x="266" y="162" width="16" height="6" rx="2"/>
+  </g>
+  <!-- Blue Lego Tower -->
+  <rect x="52" y="88" width="64" height="80" rx="6" fill="#2563EB"/>
+  <rect x="62" y="80" width="16" height="8" rx="3" fill="#3B82F6"/>
+  <rect x="90" y="80" width="16" height="8" rx="3" fill="#3B82F6"/>
+  <rect x="64" y="102" width="16" height="18" rx="3" fill="#DBEAFE"/>
+  <rect x="88" y="102" width="16" height="18" rx="3" fill="#DBEAFE"/>
+  <rect x="64" y="130" width="16" height="18" rx="3" fill="#DBEAFE"/>
+  <rect x="88" y="130" width="16" height="18" rx="3" fill="#DBEAFE"/>
+  <!-- Yellow Lego House -->
+  <rect x="124" y="106" width="76" height="62" rx="6" fill="#F59E0B"/>
+  <rect x="134" y="98" width="16" height="8" rx="3" fill="#FBBF24"/>
+  <rect x="156" y="98" width="16" height="8" rx="3" fill="#FBBF24"/>
+  <rect x="178" y="98" width="16" height="8" rx="3" fill="#FBBF24"/>
+  <!-- Red roof block -->
+  <rect x="132" y="76" width="60" height="24" rx="5" fill="#EF4444"/>
+  <rect x="142" y="68" width="14" height="8" rx="3" fill="#F87171"/>
+  <rect x="168" y="68" width="14" height="8" rx="3" fill="#F87171"/>
+  <!-- Door & window -->
+  <rect x="150" y="136" width="24" height="32" rx="4" fill="#92400E"/>
+  <circle cx="168" cy="152" r="2.5" fill="#FDE68A"/>
+  <rect x="134" y="116" width="14" height="14" rx="3" fill="#FEF3C7"/>
+  <rect x="176" y="116" width="14" height="14" rx="3" fill="#FEF3C7"/>
+  <!-- Red/Teal Lego Car -->
+  <rect x="210" y="136" width="66" height="24" rx="6" fill="#EF4444"/>
+  <rect x="224" y="118" width="38" height="20" rx="5" fill="#38BDF8"/>
+  <rect x="230" y="112" width="12" height="6" rx="2" fill="#7DD3FC"/>
+  <rect x="246" y="112" width="12" height="6" rx="2" fill="#7DD3FC"/>
+  <circle cx="226" cy="162" r="10" fill="#1E293B"/>
+  <circle cx="226" cy="162" r="4" fill="#CBD5E1"/>
+  <circle cx="260" cy="162" r="10" fill="#1E293B"/>
+  <circle cx="260" cy="162" r="4" fill="#CBD5E1"/>
+</svg>
