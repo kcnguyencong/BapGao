@@ -73,6 +73,10 @@ interface AppStoreContextValue {
   resetDailyCompletedTasks: (childIdFilter?: string | null) => void;
   // Task CRUD
   addTask: (input: TaskInput) => void;
+  addTaskForChildren: (
+    childIds: string[],
+    input: Omit<TaskInput, "childId">
+  ) => void;
   updateTask: (taskId: string, input: TaskInput) => void;
   deleteTask: (taskId: string) => void;
   // Multi-goal Wishlist actions
@@ -623,6 +627,33 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     }));
   }, []);
 
+  const addTaskForChildren = useCallback(
+    (childIds: string[], input: Omit<TaskInput, "childId">) => {
+      const uniqueIds = Array.from(new Set(childIds)).filter(Boolean);
+      if (uniqueIds.length === 0) return;
+      const rewardCoins =
+        input.type === "kiem_them" ? Math.max(1, Math.round(input.rewardCoins)) : 0;
+      const cleanTitle = input.title.trim();
+
+      const newTasks: TaskItem[] = uniqueIds.map((childId, idx) => ({
+        id: `${createId("task")}-${idx}`,
+        childId,
+        title: cleanTitle,
+        type: input.type,
+        rewardCoins,
+        frequency: input.frequency,
+        status: "chua_lam",
+        streak: 0,
+      }));
+
+      setState((prev) => ({
+        ...prev,
+        tasks: [...prev.tasks, ...newTasks],
+      }));
+    },
+    []
+  );
+
   const updateTask = useCallback((taskId: string, input: TaskInput) => {
     setState((prev) => ({
       ...prev,
@@ -985,6 +1016,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
         rejectTask,
         resetDailyCompletedTasks,
         addTask,
+        addTaskForChildren,
         updateTask,
         deleteTask,
         proposeGoal,

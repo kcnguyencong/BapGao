@@ -63,7 +63,7 @@ export function ParentDashboard() {
     approveAllPendingTasks,
     rejectTask,
     resetDailyCompletedTasks,
-    addTask,
+    addTaskForChildren,
     updateTask,
     deleteTask,
     approveGoalProposal,
@@ -99,10 +99,10 @@ export function ParentDashboard() {
   // Pending wishlist price inputs (goalId -> coin string)
   const [wishPriceInputs, setWishPriceInputs] = useState<Record<string, string>>({});
 
-  // Task form state
+  // Task form state (supports multi-child assignment when adding a task)
   const [showTaskForm, setShowTaskForm] = useState(false);
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
-  const [taskChildId, setTaskChildId] = useState<string>(activeChild.id);
+  const [taskChildIds, setTaskChildIds] = useState<string[]>([activeChild.id]);
   const [taskTitle, setTaskTitle] = useState("");
   const [taskType, setTaskType] = useState<TaskType>("kiem_them");
   const [taskReward, setTaskReward] = useState("5");
@@ -261,7 +261,9 @@ export function ParentDashboard() {
   // --- Task Handlers ---
   const openAddTaskForm = () => {
     setEditingTaskId(null);
-    setTaskChildId(childFilterId || activeChild.id);
+    setTaskChildIds(
+      childFilterId ? [childFilterId] : state.children.map((c) => c.id)
+    );
     setTaskTitle("");
     setTaskType("kiem_them");
     setTaskReward("5");
@@ -272,7 +274,7 @@ export function ParentDashboard() {
 
   const openEditTaskForm = (task: TaskItem) => {
     setEditingTaskId(task.id);
-    setTaskChildId(task.childId);
+    setTaskChildIds([task.childId]);
     setTaskTitle(task.title);
     setTaskType(task.type);
     setTaskReward(String(task.rewardCoins || 5));
@@ -281,10 +283,27 @@ export function ParentDashboard() {
     setShowTaskForm(true);
   };
 
+  const toggleTaskChild = (id: string) => {
+    if (editingTaskId) {
+      setTaskChildIds([id]);
+      return;
+    }
+    setTaskChildIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
   const handleSaveTask = (e: React.FormEvent) => {
     e.preventDefault();
     if (!taskTitle.trim()) {
       setTaskFormError("Bố mẹ vui lòng nhập tên công việc nhé.");
+      return;
+    }
+    const validChildIds = taskChildIds.filter((id) =>
+      state.children.some((c) => c.id === id)
+    );
+    if (validChildIds.length === 0) {
+      setTaskFormError("Bố mẹ chọn ít nhất 1 bé để giao việc nhé.");
       return;
     }
     const rewardNum = Number(taskReward);
@@ -293,8 +312,7 @@ export function ParentDashboard() {
       return;
     }
 
-    const payload = {
-      childId: taskChildId,
+    const basePayload = {
       title: taskTitle.trim(),
       type: taskType,
       rewardCoins: taskType === "kiem_them" ? Math.round(rewardNum) : 0,
@@ -302,11 +320,19 @@ export function ParentDashboard() {
     };
 
     if (editingTaskId) {
-      updateTask(editingTaskId, payload);
+      updateTask(editingTaskId, { ...basePayload, childId: validChildIds[0] });
       showNotice("Đã cập nhật việc nhà.");
     } else {
-      addTask(payload);
-      showNotice("Đã thêm việc mới cho bé.");
+      addTaskForChildren(validChildIds, basePayload);
+      const assignedNames = validChildIds
+        .map((id) => getChildById(id)?.name)
+        .filter(Boolean)
+        .join(", ");
+      showNotice(
+        validChildIds.length > 1
+          ? `Đã giao việc cho ${validChildIds.length} bé (${assignedNames})!`
+          : `Đã thêm việc mới cho bé ${assignedNames}.`
+      );
     }
 
     setShowTaskForm(false);
@@ -570,9 +596,9 @@ export function ParentDashboard() {
           <button
             type="button"
             onClick={openAddChildForm}
-            className="inline-flex min-h-[36px] shrink-0 cursor-pointer items-center gap-1 rounded-full border border-dashed border-[#46B11D] bg-[#F4FAF0] px-3 text-xs font-semibold text-[#2B6E11] transition-colors hover:bg-[#EBF7E3] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#46B11D]/60"
+            className="inline-flex min-h-[36px] shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border border-dashed border-[#46B11D] bg-[#F4FAF0] px-3 text-xs font-semibold text-[#2B6E11] transition-colors hover:bg-[#EBF7E3] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#46B11D]/60"
           >
-            <Plus className="h-3.5 w-3.5" />
+            <Plus className="h-3.5 w-3.5 shrink-0" />
             <span>Thêm bé</span>
           </button>
         </div>
@@ -778,9 +804,9 @@ export function ParentDashboard() {
                         showNotice(`Đã duyệt tất cả ${count} việc!`);
                       }
                     }}
-                    className="inline-flex min-h-[40px] shrink-0 cursor-pointer items-center gap-1.5 rounded-2xl bg-[#46B11D] px-3 py-1.5 text-xs font-bold text-white shadow-xs transition-all hover:bg-[#3A9616] active:scale-95"
+                    className="inline-flex min-h-[40px] shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-2xl bg-[#46B11D] px-3 py-1.5 text-xs font-bold text-white shadow-xs transition-all hover:bg-[#3A9616] active:scale-95"
                   >
-                    <CheckCheck className="h-4 w-4" />
+                    <CheckCheck className="h-4 w-4 shrink-0" />
                     <span>Duyệt tất cả</span>
                   </button>
                 )}
@@ -1030,9 +1056,9 @@ export function ParentDashboard() {
                       resetDailyCompletedTasks(childFilterId);
                       showNotice("Đã làm mới các việc lặp lại cho ngày mới.");
                     }}
-                    className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-xl border border-[#DCE6D5] bg-[#F7F9F4] px-3 py-1.5 text-xs font-medium text-[#1E3D13] transition-colors hover:bg-[#EBF2E5]"
+                    className="inline-flex min-h-[38px] shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#DCE6D5] bg-[#F7F9F4] px-3 py-1.5 text-xs font-medium text-[#1E3D13] transition-colors hover:bg-[#EBF2E5]"
                   >
-                    <RefreshCw className="h-3.5 w-3.5" />
+                    <RefreshCw className="h-3.5 w-3.5 shrink-0" />
                     <span>Mở lại việc lặp</span>
                   </button>
                 )}
@@ -1067,13 +1093,13 @@ export function ParentDashboard() {
                             : `Đã bật đóng băng ngày nghỉ — chuỗi ${target.streakDays} ngày của bé ${target.name} được bảo vệ!`
                         );
                       }}
-                      className={`inline-flex min-h-[38px] shrink-0 cursor-pointer items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-all active:scale-95 ${
+                      className={`inline-flex min-h-[38px] shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-1.5 text-xs font-semibold transition-all active:scale-95 ${
                         frozen
                           ? "bg-[#0284C7] text-white shadow-xs hover:bg-[#0369A1]"
                           : "border border-sky-200 bg-sky-50 text-[#0369A1] hover:bg-sky-100"
                       }`}
                     >
-                      <Snowflake className="h-3.5 w-3.5" />
+                      <Snowflake className="h-3.5 w-3.5 shrink-0" />
                       <span>{frozen ? "Đang đóng băng" : "Đóng băng"}</span>
                     </button>
                   </div>
@@ -1097,9 +1123,9 @@ export function ParentDashboard() {
                       `Đã gửi hộp quà +10 xu cho bé ${target.name}! Quay về góc của bé để mở quà nhé.`
                     );
                   }}
-                  className="inline-flex min-h-[38px] shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border border-[#F5DE9B] bg-[#FFFBEB] px-3 py-1.5 text-xs font-semibold text-[#B45309] transition-colors hover:bg-[#FEF3C7] active:scale-95"
+                  className="inline-flex min-h-[38px] shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#F5DE9B] bg-[#FFFBEB] px-3 py-1.5 text-xs font-semibold text-[#B45309] transition-colors hover:bg-[#FEF3C7] active:scale-95"
                 >
-                  <Gift className="h-3.5 w-3.5 text-[#F59E0B]" />
+                  <Gift className="h-3.5 w-3.5 shrink-0 text-[#F59E0B]" />
                   <span>Giả lập có quà</span>
                 </button>
               </div>
@@ -1112,8 +1138,8 @@ export function ParentDashboard() {
           <div className="space-y-6">
             {/* Section 2A: Mục tiêu mua đồ */}
             <section aria-labelledby="parent-goals-heading" className="space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <div>
+              <div className="flex items-center justify-between gap-2.5">
+                <div className="min-w-0 flex-1">
                   <h2 id="parent-goals-heading" className="text-base font-bold text-[#1E3D13]">
                     Mục tiêu mua đồ
                   </h2>
@@ -1125,9 +1151,9 @@ export function ParentDashboard() {
                 <button
                   type="button"
                   onClick={openAddGoalForm}
-                  className="inline-flex min-h-[40px] cursor-pointer items-center gap-1 rounded-2xl bg-[#46B11D] px-3 py-1.5 text-xs font-bold text-white shadow-xs transition-all hover:bg-[#3A9616] active:scale-95"
+                  className="inline-flex min-h-[40px] shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-2xl bg-[#46B11D] px-3 py-1.5 text-xs font-bold text-white shadow-xs transition-all hover:bg-[#3A9616] active:scale-95"
                 >
-                  <Plus className="h-4 w-4" />
+                  <Plus className="h-4 w-4 shrink-0" />
                   <span>Thêm mục tiêu</span>
                 </button>
               </div>
@@ -1519,22 +1545,22 @@ export function ParentDashboard() {
 
             {/* Section 2B: Quản lý việc nhà */}
             <section aria-labelledby="parent-tasks-heading" className="space-y-3 pt-2">
-              <div className="flex items-center justify-between gap-2">
-                <div>
+              <div className="flex items-center justify-between gap-2.5">
+                <div className="min-w-0 flex-1">
                   <h2 id="parent-tasks-heading" className="text-base font-bold text-[#1E3D13]">
                     Danh sách việc nhà
                   </h2>
                   <p className="text-xs font-normal text-[#64748B]">
-                    Giao việc phù hợp độ tuổi cho từng bé
+                    Giao việc phù hợp độ tuổi cho một hoặc nhiều bé
                   </p>
                 </div>
 
                 <button
                   type="button"
                   onClick={openAddTaskForm}
-                  className="inline-flex min-h-[40px] cursor-pointer items-center gap-1 rounded-2xl bg-[#1E3D13] px-3 py-1.5 text-xs font-bold text-white shadow-xs transition-all hover:bg-[#29501B] active:scale-95"
+                  className="inline-flex min-h-[40px] shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-2xl bg-[#1E3D13] px-3 py-1.5 text-xs font-bold text-white shadow-xs transition-all hover:bg-[#29501B] active:scale-95"
                 >
-                  <Plus className="h-4 w-4" />
+                  <Plus className="h-4 w-4 shrink-0" />
                   <span>Thêm việc</span>
                 </button>
               </div>
@@ -1552,32 +1578,57 @@ export function ParentDashboard() {
                     <button
                       type="button"
                       onClick={() => setShowTaskForm(false)}
-                      className="cursor-pointer text-xs font-medium text-[#64748B] hover:text-[#1E3D13]"
+                      className="cursor-pointer whitespace-nowrap text-xs font-medium text-[#64748B] hover:text-[#1E3D13]"
                     >
                       Đóng
                     </button>
                   </div>
 
                   <div>
-                    <span className="mb-1.5 block text-xs font-medium text-[#1E3D13]">
-                      Giao cho bé
-                    </span>
-                    <div className="flex flex-wrap gap-1.5">
-                      {state.children.map((c) => (
+                    <div className="mb-1.5 flex items-center justify-between gap-2">
+                      <span className="text-xs font-medium text-[#1E3D13]">
+                        {editingTaskId ? "Giao cho bé" : "Giao cho bé (chọn nhiều bé)"}
+                      </span>
+                      {!editingTaskId && state.children.length > 1 && (
                         <button
-                          key={c.id}
                           type="button"
-                          onClick={() => setTaskChildId(c.id)}
-                          className={`inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-full py-1 pr-3 pl-1.5 text-xs ${
-                            taskChildId === c.id
-                              ? "bg-[#1E3D13] font-semibold text-white"
-                              : "border border-[#DCE6D5] bg-[#F7F9F4] font-medium text-[#1E3D13]"
-                          }`}
+                          onClick={() => {
+                            const allSelected = state.children.every((c) =>
+                              taskChildIds.includes(c.id)
+                            );
+                            setTaskChildIds(
+                              allSelected ? [] : state.children.map((c) => c.id)
+                            );
+                          }}
+                          className="cursor-pointer whitespace-nowrap text-xs font-semibold text-[#2B6E11] hover:underline"
                         >
-                          <ChildAvatar avatar={c.avatar} size="xs" className="h-5 w-5 ring-0" />
-                          <span>{c.name}</span>
+                          {state.children.every((c) => taskChildIds.includes(c.id))
+                            ? "Bỏ chọn tất cả"
+                            : "Chọn tất cả"}
                         </button>
-                      ))}
+                      )}
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {state.children.map((c) => {
+                        const isSelected = taskChildIds.includes(c.id);
+                        return (
+                          <button
+                            key={c.id}
+                            type="button"
+                            aria-pressed={isSelected}
+                            onClick={() => toggleTaskChild(c.id)}
+                            className={`inline-flex min-h-[38px] shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full py-1 pr-3 pl-1.5 text-xs transition-all ${
+                              isSelected
+                                ? "bg-[#1E3D13] font-semibold text-white shadow-2xs"
+                                : "border border-[#DCE6D5] bg-[#F7F9F4] font-medium text-[#1E3D13] hover:bg-[#EBF2E5]"
+                            }`}
+                          >
+                            <ChildAvatar avatar={c.avatar} size="xs" className="h-5 w-5 ring-0" />
+                            <span>{c.name}</span>
+                            {isSelected && <Check className="h-3.5 w-3.5 text-[#8CE55A]" />}
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
 
@@ -1807,12 +1858,12 @@ export function ParentDashboard() {
           <div className="space-y-5">
             {/* Manage Children Profiles */}
             <section className="rounded-3xl border border-[#E5ECE0] bg-white p-4 shadow-sm">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-[#EBF7E3] text-[#46B11D]">
+              <div className="flex items-center justify-between gap-2.5">
+                <div className="flex min-w-0 flex-1 items-center gap-2">
+                  <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#EBF7E3] text-[#46B11D]">
                     <Users className="h-4 w-4" />
                   </span>
-                  <div>
+                  <div className="min-w-0">
                     <h2 className="text-base font-bold text-[#1E3D13]">Hồ sơ các bé</h2>
                     <p className="text-xs font-normal text-[#64748B]">
                       Thêm, sửa hoặc xóa hồ sơ bé trong gia đình
@@ -1823,9 +1874,9 @@ export function ParentDashboard() {
                 <button
                   type="button"
                   onClick={openAddChildForm}
-                  className="inline-flex min-h-[36px] cursor-pointer items-center gap-1 rounded-xl bg-[#EBF7E3] px-2.5 text-xs font-semibold text-[#2B6E11] hover:bg-[#DCF0CF]"
+                  className="inline-flex min-h-[36px] shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-xl bg-[#EBF7E3] px-3 text-xs font-semibold text-[#2B6E11] hover:bg-[#DCF0CF]"
                 >
-                  <Plus className="h-3.5 w-3.5" />
+                  <Plus className="h-3.5 w-3.5 shrink-0" />
                   <span>Thêm bé</span>
                 </button>
               </div>
@@ -2110,7 +2161,7 @@ export function ParentDashboard() {
                     updateAppName(appNameInput);
                     showNotice("Đã cập nhật tên ứng dụng.");
                   }}
-                  className="min-h-[42px] cursor-pointer rounded-xl bg-[#1E3D13] px-4 text-xs font-semibold text-white hover:bg-[#29501B]"
+                  className="min-h-[42px] shrink-0 cursor-pointer whitespace-nowrap rounded-xl bg-[#1E3D13] px-4 text-xs font-semibold text-white hover:bg-[#29501B]"
                 >
                   Lưu tên
                 </button>
@@ -2214,18 +2265,18 @@ export function ParentDashboard() {
                 <button
                   type="button"
                   onClick={handleExportJson}
-                  className="flex min-h-[44px] cursor-pointer items-center justify-center gap-1.5 rounded-2xl bg-[#1E3D13] px-3 text-xs font-bold text-white hover:bg-[#29501B]"
+                  className="flex min-h-[44px] cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-2xl bg-[#1E3D13] px-3 text-xs font-bold text-white hover:bg-[#29501B]"
                 >
-                  <Download className="h-4 w-4" />
+                  <Download className="h-4 w-4 shrink-0" />
                   <span>Sao lưu (Export)</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => importFileRef.current?.click()}
-                  className="flex min-h-[44px] cursor-pointer items-center justify-center gap-1.5 rounded-2xl border border-[#D4E0CC] bg-white px-3 text-xs font-semibold text-[#1E3D13] hover:bg-[#F7F9F4]"
+                  className="flex min-h-[44px] cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-2xl border border-[#D4E0CC] bg-white px-3 text-xs font-semibold text-[#1E3D13] hover:bg-[#F7F9F4]"
                 >
-                  <Upload className="h-4 w-4" />
+                  <Upload className="h-4 w-4 shrink-0" />
                   <span>Khôi phục (Import)</span>
                 </button>
                 <input
