@@ -1,9 +1,34 @@
 "use client";
 
-import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { APP_CONFIG } from "@/lib/appConfig";
+import {
+  CloudFamilyRow,
+  createFamilyRow,
+  fetchFamilyRow,
+  generateFamilyCode,
+  getOrCreateClientId,
+  loadLastSyncedAt,
+  loadPendingSyncFlag,
+  loadSavedFamilyCode,
+  pushFamilyState,
+  saveFamilyCode,
+  saveLastSyncedAt,
+  savePendingSyncFlag,
+  subscribeFamilyChanges,
+  SyncStatus,
+  validateFamilyCode,
+} from "@/lib/cloudSync";
 import { createSeedState, getTodayKey } from "@/lib/seedData";
 import { loadStateFromStorage, normalizeAppState, saveStateToStorage } from "@/lib/storage";
+import { isCloudSyncConfigured } from "@/lib/supabase";
 import {
   AppState,
   AvatarId,
@@ -102,6 +127,22 @@ interface AppStoreContextValue {
   exportStateJson: () => string;
   importStateJson: (jsonText: string) => { ok: boolean; error?: string };
   resetToSeedData: () => void;
+  // Cloud Sync (Multi-device via Supabase Realtime)
+  isCloudConfigured: boolean;
+  familyCode: string | null;
+  syncStatus: SyncStatus;
+  syncError: string | null;
+  lastSyncedAt: string | null;
+  cloudBanner: string | null;
+  dismissCloudBanner: () => void;
+  createFamilySync: (
+    customCode?: string
+  ) => Promise<{ ok: boolean; code?: string; error?: string }>;
+  joinFamilySync: (
+    rawCode: string
+  ) => Promise<{ ok: boolean; code?: string; error?: string }>;
+  disconnectFamilySync: () => void;
+  syncNow: () => Promise<{ ok: boolean; error?: string }>;
 }
 
 const AppStoreContext = createContext<AppStoreContextValue | null>(null);
@@ -128,19 +169,474 @@ function enforceSinglePrimary(goals: GoalItem[], childId: string, preferredGoalI
 }
 
 export function AppStoreProvider({ children }: { children: React.ReactNode }) {
+  const isCloudConfigured = isCloudSyncConfigured();
   const [state, setState] = useState<AppState>(() => createSeedState());
   const [isHydrated, setIsHydrated] = useState(false);
 
+  // Cloud sync state
+  const [familyCode, setFamilyCode] = useState<string | null>(null);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>(
+    isCloudConfigured ? "local_only" : "not_configured"
+  );
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [cloudBanner, setCloudBanner] = useState<string | null>(null);
+  const [localEditTick, setLocalEditTick] = useState(0);
+
+  const stateRef = useRef<AppState>(state);
+  const clientIdRef = useRef<string>("");
+  const lastAppliedRemoteAtRef = useRef<string | null>(null);
+  const isRealtimeSubscribedRef = useRef<boolean>(false);
+  const pushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const skipNextAutoSyncRef = useRef<boolean>(false);
+
   useEffect(() => {
+    stateRef.current = state;
+  }, [state]);
+
+  // Wrap state updates that mutate shared family data (marks them for cloud push)
+  const commitLocalState = useCallback(
+    (updater: AppState | ((prev: AppState) => AppState)) => {
+      setState(updater);
+      setLocalEditTick((n) => n + 1);
+    },
+    []
+  );
+
+  const applyRemoteRow = useCallback((row: CloudFamilyRow, ignoreOwnEcho = true) => {
+    if (ignoreOwnEcho && row.updated_by && row.updated_by === clientIdRef.current) {
+      return;
+    }
+    if (
+      lastAppliedRemoteAtRef.current &&
+      row.updated_at &&
+      row.updated_at < lastAppliedRemoteAtRef.current
+    ) {
+      return;
+    }
+
+    lastAppliedRemoteAtRef.current = row.updated_at;
+    saveLastSyncedAt(row.updated_at);
+    savePendingSyncFlag(false);
+    setLastSyncedAt(row.updated_at);
+    setSyncStatus("synced");
+    setSyncError(null);
+
+    setState((prev) => {
+      const preservedActiveChildId = row.state.children.some(
+        (c) => c.id === prev.activeChildId
+      )
+        ? prev.activeChildId
+        : row.state.activeChildId;
+      return {
+        ...row.state,
+        activeChildId: preservedActiveChildId,
+      };
+    });
+  }, []);
+
+  // Hydrate from localStorage + handle ?family=CODE invite link
+  useEffect(() => {
+    clientIdRef.current = getOrCreateClientId();
     const loaded = loadStateFromStorage();
     setState(loaded);
+    stateRef.current = loaded;
+
+    const savedSyncedAt = loadLastSyncedAt();
+    if (savedSyncedAt) {
+      setLastSyncedAt(savedSyncedAt);
+    }
+
+    const savedCode = loadSavedFamilyCode();
+    let inviteCode: string | null = null;
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const rawParam = params.get("family");
+      if (rawParam) {
+        const checked = validateFamilyCode(rawParam);
+        if (checked.ok) {
+          inviteCode = checked.normalized;
+        }
+        // Clean URL without reload
+        params.delete("family");
+        const remaining = params.toString();
+        const nextUrl =
+          window.location.pathname +
+          (remaining ? `?${remaining}` : "") +
+          window.location.hash;
+        window.history.replaceState({}, "", nextUrl);
+      }
+    } catch {
+      // Ignore URL parsing issues
+    }
+
     setIsHydrated(true);
-  }, []);
+
+    if (!isCloudConfigured) {
+      if (inviteCode) {
+        setCloudBanner(
+          "Máy chủ đồng bộ (Supabase) chưa được cấu hình nên chưa thể kết nối mã gia đình."
+        );
+      }
+      return;
+    }
+
+    if (inviteCode) {
+      const targetCode = inviteCode;
+      setSyncStatus("connecting");
+      void (async () => {
+        const res = await fetchFamilyRow(targetCode);
+        if (res.error) {
+          setSyncStatus("error");
+          setSyncError(res.error);
+          setCloudBanner(res.error);
+          if (savedCode) setFamilyCode(savedCode);
+          return;
+        }
+        if (!res.data) {
+          setSyncStatus(savedCode ? "synced" : "local_only");
+          setCloudBanner(`Không tìm thấy mã gia đình "${targetCode}". Kiểm tra lại mã nhé!`);
+          if (savedCode) setFamilyCode(savedCode);
+          return;
+        }
+        saveFamilyCode(targetCode);
+        skipNextAutoSyncRef.current = true;
+        applyRemoteRow(res.data, false);
+        setFamilyCode(targetCode);
+        setCloudBanner(`Đã kết nối đồng bộ gia đình ${targetCode}!`);
+      })();
+    } else if (savedCode) {
+      setFamilyCode(savedCode);
+    }
+  }, [isCloudConfigured, applyRemoteRow]);
 
   useEffect(() => {
     if (!isHydrated) return;
     saveStateToStorage(state);
   }, [state, isHydrated]);
+
+  // Debounced auto-push on local mutations
+  useEffect(() => {
+    if (!isHydrated || !isCloudConfigured || !familyCode || localEditTick === 0) {
+      return;
+    }
+
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      savePendingSyncFlag(true);
+      setSyncStatus("offline");
+      setSyncError(null);
+      return;
+    }
+
+    savePendingSyncFlag(true);
+    setSyncStatus("syncing");
+    setSyncError(null);
+
+    if (pushTimerRef.current) {
+      clearTimeout(pushTimerRef.current);
+    }
+
+    const activeCode = familyCode;
+    pushTimerRef.current = setTimeout(() => {
+      void (async () => {
+        const res = await pushFamilyState(activeCode, stateRef.current, clientIdRef.current);
+        if (res.error || !res.updatedAt) {
+          const offline = typeof navigator !== "undefined" && !navigator.onLine;
+          setSyncStatus(offline ? "offline" : "error");
+          setSyncError(offline ? null : res.error || "Không thể đẩy dữ liệu lên máy chủ.");
+          return;
+        }
+        lastAppliedRemoteAtRef.current = res.updatedAt;
+        savePendingSyncFlag(false);
+        saveLastSyncedAt(res.updatedAt);
+        setLastSyncedAt(res.updatedAt);
+        setSyncStatus("synced");
+        setSyncError(null);
+      })();
+    }, 350);
+
+    return () => {
+      if (pushTimerRef.current) {
+        clearTimeout(pushTimerRef.current);
+      }
+    };
+  }, [localEditTick, familyCode, isHydrated, isCloudConfigured]);
+
+  // Realtime subscription + initial pull + focus/visibility/online re-sync
+  useEffect(() => {
+    if (!isHydrated || !isCloudConfigured || !familyCode) return;
+
+    let cancelled = false;
+    const activeCode = familyCode;
+
+    const performPullOrFlush = async (showConnecting = false) => {
+      if (cancelled) return;
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        setSyncStatus("offline");
+        return;
+      }
+
+      if (showConnecting) {
+        setSyncStatus("connecting");
+      }
+
+      // If this device had offline edits queued, push them first
+      if (loadPendingSyncFlag()) {
+        const pushRes = await pushFamilyState(activeCode, stateRef.current, clientIdRef.current);
+        if (cancelled) return;
+        if (!pushRes.error && pushRes.updatedAt) {
+          lastAppliedRemoteAtRef.current = pushRes.updatedAt;
+          savePendingSyncFlag(false);
+          saveLastSyncedAt(pushRes.updatedAt);
+          setLastSyncedAt(pushRes.updatedAt);
+          setSyncStatus("synced");
+          setSyncError(null);
+          return;
+        }
+      }
+
+      const fetchRes = await fetchFamilyRow(activeCode);
+      if (cancelled) return;
+      if (fetchRes.error) {
+        const offline = typeof navigator !== "undefined" && !navigator.onLine;
+        setSyncStatus(offline ? "offline" : "error");
+        setSyncError(offline ? null : fetchRes.error);
+        return;
+      }
+
+      if (fetchRes.data) {
+        applyRemoteRow(fetchRes.data, false);
+      } else {
+        // Row does not exist on server yet — push current local snapshot
+        const pushRes = await pushFamilyState(activeCode, stateRef.current, clientIdRef.current);
+        if (cancelled) return;
+        if (!pushRes.error && pushRes.updatedAt) {
+          lastAppliedRemoteAtRef.current = pushRes.updatedAt;
+          savePendingSyncFlag(false);
+          saveLastSyncedAt(pushRes.updatedAt);
+          setLastSyncedAt(pushRes.updatedAt);
+          setSyncStatus("synced");
+          setSyncError(null);
+        }
+      }
+    };
+
+    if (skipNextAutoSyncRef.current) {
+      skipNextAutoSyncRef.current = false;
+    } else {
+      void performPullOrFlush(true);
+    }
+
+    const unsubscribe = subscribeFamilyChanges(
+      activeCode,
+      (row) => {
+        if (!cancelled) applyRemoteRow(row, true);
+      },
+      (status) => {
+        isRealtimeSubscribedRef.current = status === "SUBSCRIBED";
+      }
+    );
+
+    const handleResume = () => {
+      if (document.visibilityState === "visible") {
+        void performPullOrFlush(false);
+      }
+    };
+    const handleOnline = () => {
+      void performPullOrFlush(false);
+    };
+    const handleOffline = () => {
+      setSyncStatus("offline");
+    };
+
+    window.addEventListener("focus", handleOnline);
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+    document.addEventListener("visibilitychange", handleResume);
+
+    // Lightweight fallback poll if WebSocket realtime isn't subscribed (e.g. strict mobile networks)
+    const fallbackTimer = setInterval(() => {
+      if (
+        !isRealtimeSubscribedRef.current &&
+        document.visibilityState === "visible" &&
+        navigator.onLine
+      ) {
+        void performPullOrFlush(false);
+      }
+    }, 25000);
+
+    return () => {
+      cancelled = true;
+      isRealtimeSubscribedRef.current = false;
+      unsubscribe();
+      window.removeEventListener("focus", handleOnline);
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+      document.removeEventListener("visibilitychange", handleResume);
+      clearInterval(fallbackTimer);
+    };
+  }, [familyCode, isHydrated, isCloudConfigured, applyRemoteRow]);
+
+  const dismissCloudBanner = useCallback(() => setCloudBanner(null), []);
+
+  const createFamilySync = useCallback(
+    async (
+      customCode?: string
+    ): Promise<{ ok: boolean; code?: string; error?: string }> => {
+      if (!isCloudConfigured) {
+        return {
+          ok: false,
+          error: "Chưa cấu hình máy chủ Supabase trong biến môi trường.",
+        };
+      }
+
+      const raw =
+        customCode && customCode.trim()
+          ? customCode
+          : generateFamilyCode(stateRef.current.children[0]?.name);
+      const checked = validateFamilyCode(raw);
+      if (!checked.ok) {
+        return { ok: false, error: checked.error };
+      }
+
+      setSyncStatus("connecting");
+      setSyncError(null);
+
+      // If user didn't pass a custom code, retry once if random collision occurs
+      let codeToTry = checked.normalized;
+      let res = await createFamilyRow(codeToTry, stateRef.current, clientIdRef.current);
+      if (res.alreadyExists && (!customCode || !customCode.trim())) {
+        codeToTry = generateFamilyCode(stateRef.current.children[0]?.name);
+        res = await createFamilyRow(codeToTry, stateRef.current, clientIdRef.current);
+      }
+
+      if (res.error || !res.data) {
+        setSyncStatus(familyCode ? "error" : "local_only");
+        setSyncError(res.error || "Không thể tạo mã gia đình.");
+        return { ok: false, error: res.error || "Không thể tạo mã gia đình." };
+      }
+
+      lastAppliedRemoteAtRef.current = res.data.updated_at;
+      saveFamilyCode(res.data.code);
+      savePendingSyncFlag(false);
+      saveLastSyncedAt(res.data.updated_at);
+      setLastSyncedAt(res.data.updated_at);
+      setSyncStatus("synced");
+      setSyncError(null);
+      skipNextAutoSyncRef.current = true;
+      setFamilyCode(res.data.code);
+
+      return { ok: true, code: res.data.code };
+    },
+    [isCloudConfigured, familyCode]
+  );
+
+  const joinFamilySync = useCallback(
+    async (
+      rawCode: string
+    ): Promise<{ ok: boolean; code?: string; error?: string }> => {
+      if (!isCloudConfigured) {
+        return {
+          ok: false,
+          error: "Chưa cấu hình máy chủ Supabase trong biến môi trường.",
+        };
+      }
+
+      const checked = validateFamilyCode(rawCode);
+      if (!checked.ok) {
+        return { ok: false, error: checked.error };
+      }
+
+      setSyncStatus("connecting");
+      setSyncError(null);
+
+      const res = await fetchFamilyRow(checked.normalized);
+      if (res.error) {
+        setSyncStatus(familyCode ? "error" : "local_only");
+        setSyncError(res.error);
+        return { ok: false, error: res.error };
+      }
+      if (!res.data) {
+        setSyncStatus(familyCode ? "synced" : "local_only");
+        return {
+          ok: false,
+          error: `Không tìm thấy mã gia đình "${checked.normalized}". Kiểm tra lại mã trên máy chính nhé!`,
+        };
+      }
+
+      saveFamilyCode(res.data.code);
+      skipNextAutoSyncRef.current = true;
+      applyRemoteRow(res.data, false);
+      setFamilyCode(res.data.code);
+
+      return { ok: true, code: res.data.code };
+    },
+    [isCloudConfigured, familyCode, applyRemoteRow]
+  );
+
+  const disconnectFamilySync = useCallback(() => {
+    if (pushTimerRef.current) {
+      clearTimeout(pushTimerRef.current);
+    }
+    saveFamilyCode(null);
+    savePendingSyncFlag(false);
+    setFamilyCode(null);
+    setSyncStatus(isCloudConfigured ? "local_only" : "not_configured");
+    setSyncError(null);
+  }, [isCloudConfigured]);
+
+  const syncNow = useCallback(async (): Promise<{ ok: boolean; error?: string }> => {
+    if (!isCloudConfigured || !familyCode) {
+      return { ok: false, error: "Chưa bật đồng bộ gia đình." };
+    }
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      setSyncStatus("offline");
+      return { ok: false, error: "Thiết bị đang ngoại tuyến (không có mạng)." };
+    }
+
+    setSyncStatus("syncing");
+    setSyncError(null);
+
+    if (loadPendingSyncFlag()) {
+      const pushRes = await pushFamilyState(familyCode, stateRef.current, clientIdRef.current);
+      if (pushRes.error || !pushRes.updatedAt) {
+        setSyncStatus("error");
+        setSyncError(pushRes.error || "Lỗi khi đồng bộ.");
+        return { ok: false, error: pushRes.error };
+      }
+      lastAppliedRemoteAtRef.current = pushRes.updatedAt;
+      savePendingSyncFlag(false);
+      saveLastSyncedAt(pushRes.updatedAt);
+      setLastSyncedAt(pushRes.updatedAt);
+      setSyncStatus("synced");
+      return { ok: true };
+    }
+
+    const fetchRes = await fetchFamilyRow(familyCode);
+    if (fetchRes.error) {
+      setSyncStatus("error");
+      setSyncError(fetchRes.error);
+      return { ok: false, error: fetchRes.error };
+    }
+
+    if (fetchRes.data) {
+      applyRemoteRow(fetchRes.data, false);
+      return { ok: true };
+    }
+
+    const pushRes = await pushFamilyState(familyCode, stateRef.current, clientIdRef.current);
+    if (pushRes.error || !pushRes.updatedAt) {
+      setSyncStatus("error");
+      setSyncError(pushRes.error || "Lỗi khi đồng bộ.");
+      return { ok: false, error: pushRes.error };
+    }
+    lastAppliedRemoteAtRef.current = pushRes.updatedAt;
+    savePendingSyncFlag(false);
+    saveLastSyncedAt(pushRes.updatedAt);
+    setLastSyncedAt(pushRes.updatedAt);
+    setSyncStatus("synced");
+    return { ok: true };
+  }, [isCloudConfigured, familyCode, applyRemoteRow]);
 
   const activeChild =
     state.children.find((c) => c.id === state.activeChildId) || state.children[0];
@@ -166,7 +662,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
       streakWasBrokenNotice: false,
       unclaimedRewards: [],
     };
-    setState((prev) => ({
+    commitLocalState((prev) => ({
       ...prev,
       children: [...prev.children, newChild],
     }));
@@ -178,7 +674,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
       childId: string,
       updates: { name?: string; avatar?: AvatarId; coinToVndRate?: number }
     ) => {
-      setState((prev) => ({
+      commitLocalState((prev) => ({
         ...prev,
         children: prev.children.map((c) =>
           c.id === childId
@@ -203,7 +699,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
       if (state.children.length <= 1) {
         return { ok: false, error: "Cần giữ lại ít nhất 1 hồ sơ bé." };
       }
-      setState((prev) => {
+      commitLocalState((prev) => {
         if (prev.children.length <= 1) return prev;
         const remainingChildren = prev.children.filter((c) => c.id !== childId);
         const nextActiveId =
@@ -223,7 +719,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
   );
 
   const updateAppName = useCallback((appName: string) => {
-    setState((prev) => ({
+    commitLocalState((prev) => ({
       ...prev,
       appName: appName.trim() || APP_CONFIG.defaultAppName,
     }));
@@ -289,7 +785,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
-      setState((prev) => {
+      commitLocalState((prev) => {
         const task = prev.tasks.find((t) => t.id === taskId);
         if (!task || task.status !== "chua_lam") return prev;
 
@@ -388,7 +884,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
 
   const undoTaskWaitingApproval = useCallback((taskId: string) => {
     const today = getTodayKey();
-    setState((prev) => {
+    commitLocalState((prev) => {
       const target = prev.tasks.find((t) => t.id === taskId);
       if (!target || target.status !== "cho_duyet") return prev;
 
@@ -425,7 +921,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const toggleStreakFreeze = useCallback((childId: string) => {
-    setState((prev) => ({
+    commitLocalState((prev) => ({
       ...prev,
       children: prev.children.map((c) =>
         c.id === childId
@@ -441,7 +937,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
 
   const approveTask = useCallback((taskId: string) => {
     const today = getTodayKey();
-    setState((prev) => {
+    commitLocalState((prev) => {
       const target = prev.tasks.find((t) => t.id === taskId);
       if (!target || target.status !== "cho_duyet") return prev;
 
@@ -497,7 +993,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     const today = getTodayKey();
     let approvedCount = 0;
 
-    setState((prev) => {
+    commitLocalState((prev) => {
       const pending = prev.tasks.filter(
         (t) =>
           t.status === "cho_duyet" && (!childIdFilter || t.childId === childIdFilter)
@@ -562,7 +1058,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
 
   const rejectTask = useCallback((taskId: string) => {
     const today = getTodayKey();
-    setState((prev) => {
+    commitLocalState((prev) => {
       const target = prev.tasks.find((t) => t.id === taskId);
       if (!target || target.status !== "cho_duyet") return prev;
 
@@ -599,7 +1095,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const resetDailyCompletedTasks = useCallback((childIdFilter?: string | null) => {
-    setState((prev) => ({
+    commitLocalState((prev) => ({
       ...prev,
       tasks: prev.tasks.map((t) => {
         if (childIdFilter && t.childId !== childIdFilter) return t;
@@ -621,7 +1117,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
       status: "chua_lam",
       streak: 0,
     };
-    setState((prev) => ({
+    commitLocalState((prev) => ({
       ...prev,
       tasks: [...prev.tasks, newTask],
     }));
@@ -646,7 +1142,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
         streak: 0,
       }));
 
-      setState((prev) => ({
+      commitLocalState((prev) => ({
         ...prev,
         tasks: [...prev.tasks, ...newTasks],
       }));
@@ -655,7 +1151,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
   );
 
   const updateTask = useCallback((taskId: string, input: TaskInput) => {
-    setState((prev) => ({
+    commitLocalState((prev) => ({
       ...prev,
       tasks: prev.tasks.map((t) =>
         t.id === taskId
@@ -674,7 +1170,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const deleteTask = useCallback((taskId: string) => {
-    setState((prev) => ({
+    commitLocalState((prev) => ({
       ...prev,
       tasks: prev.tasks.filter((t) => t.id !== taskId),
     }));
@@ -692,7 +1188,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
         isPrimary: false,
         createdAt: new Date().toISOString(),
       };
-      setState((prev) => ({
+      commitLocalState((prev) => ({
         ...prev,
         goals: [proposed, ...prev.goals],
       }));
@@ -711,7 +1207,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
         return { ok: false, error: "Số xu mục tiêu phải từ 1 xu trở lên." };
       }
 
-      setState((prev) => {
+      commitLocalState((prev) => {
         const target = prev.goals.find((g) => g.id === goalId);
         if (!target) return prev;
         const updated = prev.goals.map((g) =>
@@ -740,14 +1236,14 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
   );
 
   const rejectGoalProposal = useCallback((goalId: string) => {
-    setState((prev) => ({
+    commitLocalState((prev) => ({
       ...prev,
       goals: prev.goals.filter((g) => g.id !== goalId),
     }));
   }, []);
 
   const setPrimaryGoal = useCallback((goalId: string) => {
-    setState((prev) => {
+    commitLocalState((prev) => {
       const target = prev.goals.find((g) => g.id === goalId);
       if (!target || target.status !== "active") return prev;
       return {
@@ -769,7 +1265,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
       isPrimary: Boolean(input.isPrimary),
       createdAt: new Date().toISOString(),
     };
-    setState((prev) => ({
+    commitLocalState((prev) => ({
       ...prev,
       goals: enforceSinglePrimary(
         [newGoal, ...prev.goals],
@@ -780,7 +1276,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const updateGoal = useCallback((goalId: string, input: GoalInput) => {
-    setState((prev) => {
+    commitLocalState((prev) => {
       const existing = prev.goals.find((g) => g.id === goalId);
       if (!existing) return prev;
       const oldChildId = existing.childId;
@@ -808,7 +1304,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const deleteGoal = useCallback((goalId: string) => {
-    setState((prev) => {
+    commitLocalState((prev) => {
       const existing = prev.goals.find((g) => g.id === goalId);
       if (!existing) return prev;
       const filtered = prev.goals.filter((g) => g.id !== goalId);
@@ -832,7 +1328,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
       }
 
       const nowIso = new Date().toISOString();
-      setState((prev) => {
+      commitLocalState((prev) => {
         const g = prev.goals.find((item) => item.id === goalId);
         const child = g ? prev.children.find((c) => c.id === g.childId) : undefined;
         if (!g || !child || g.status !== "active" || child.balanceCoins < g.targetCoins) {
@@ -870,7 +1366,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
   );
 
   const claimUnclaimedRewards = useCallback((childId: string) => {
-    setState((prev) => ({
+    commitLocalState((prev) => ({
       ...prev,
       children: prev.children.map((c) =>
         c.id === childId ? { ...c, unclaimedRewards: [] } : c
@@ -881,7 +1377,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
   const simulateUnclaimedReward = useCallback(
     (childId: string, amount = 10, taskTitle = "Quà thưởng việc tốt từ bố mẹ") => {
       const cleanAmount = Math.max(1, Math.round(amount));
-      setState((prev) => {
+      commitLocalState((prev) => {
         const targetChild = prev.children.find((c) => c.id === childId);
         if (!targetChild) return prev;
         return {
@@ -923,7 +1419,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     const cleanDelta = Math.round(delta);
     if (cleanDelta === 0) return;
 
-    setState((prev) => {
+    commitLocalState((prev) => {
       const child = prev.children.find((c) => c.id === childId);
       if (!child) return prev;
       const nextBalance = Math.max(0, child.balanceCoins + cleanDelta);
@@ -966,7 +1462,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
       if (!/^\d{4}$/.test(newPin)) {
         return { ok: false, error: "Mã PIN mới phải gồm đúng 4 chữ số." };
       }
-      setState((prev) => ({ ...prev, parentPin: newPin }));
+      commitLocalState((prev) => ({ ...prev, parentPin: newPin }));
       return { ok: true };
     },
     [state.parentPin]
@@ -986,7 +1482,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
           error: "Tệp sao lưu không đúng định dạng của Mầm Xu.",
         };
       }
-      setState(normalized);
+      commitLocalState(normalized);
       return { ok: true };
     } catch {
       return { ok: false, error: "Không thể đọc tệp JSON. Vui lòng kiểm tra lại." };
@@ -994,7 +1490,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const resetToSeedData = useCallback(() => {
-    setState(createSeedState());
+    commitLocalState(createSeedState());
   }, []);
 
   return (
@@ -1035,6 +1531,17 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
         exportStateJson,
         importStateJson,
         resetToSeedData,
+        isCloudConfigured,
+        familyCode,
+        syncStatus,
+        syncError,
+        lastSyncedAt,
+        cloudBanner,
+        dismissCloudBanner,
+        createFamilySync,
+        joinFamilySync,
+        disconnectFamilySync,
+        syncNow,
       }}
     >
       {children}

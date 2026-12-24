@@ -4,6 +4,10 @@ export const APP_CONFIG = {
   storageKey: "mam_xu_state_v2",
   legacyStorageKey: "heo_dat_nhiem_vu_state_v1",
   parentSessionKey: "heo_dat_parent_unlocked",
+  familyCodeKey: "mam_xu_family_code_v1",
+  clientIdKey: "mam_xu_client_id_v1",
+  pendingSyncKey: "mam_xu_pending_sync_v1",
+  lastSyncedAtKey: "mam_xu_last_synced_at_v1",
   defaultPin: "1234",
   defaultCoinToVndRate: 1000,
   presetGoalImages: [

@@ -47,6 +47,7 @@ import {
   formatVnd,
 } from "@/lib/utils";
 import { AVATAR_OPTIONS, ChildAvatar } from "@/components/ChildAvatar";
+import { CloudSyncCard } from "@/components/CloudSyncCard";
 
 type ParentTab = "duyet_viec" | "quan_ly" | "tien_ich";
 
@@ -79,6 +80,8 @@ export function ParentDashboard() {
     exportStateJson,
     importStateJson,
     resetToSeedData,
+    familyCode,
+    syncStatus,
   } = useAppStore();
 
   const [activeTab, setActiveTab] = useState<ParentTab>("duyet_viec");
@@ -535,9 +538,40 @@ export function ParentDashboard() {
           </Link>
 
           <div className="text-right">
-            <p className="text-xs font-medium text-[#64748B]">
-              {filteredChild ? `Bé ${filteredChild.name}` : "Góc Bố Mẹ"}
-            </p>
+            <div className="flex items-center justify-end gap-1.5">
+              {familyCode && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("tien_ich")}
+                  title={`Đang đồng bộ gia đình ${familyCode}`}
+                  className={`inline-flex cursor-pointer items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                    syncStatus === "synced"
+                      ? "bg-[#EBF7E3] text-[#2B6E11]"
+                      : syncStatus === "offline"
+                        ? "bg-stone-100 text-stone-600"
+                        : syncStatus === "error"
+                          ? "bg-red-50 text-red-700"
+                          : "bg-[#FEF3C7] text-[#B45309]"
+                  }`}
+                >
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      syncStatus === "synced"
+                        ? "bg-[#46B11D]"
+                        : syncStatus === "offline"
+                          ? "bg-stone-400"
+                          : syncStatus === "error"
+                            ? "bg-red-500"
+                            : "bg-[#F59E0B] animate-pulse"
+                    }`}
+                  />
+                  <span>{familyCode}</span>
+                </button>
+              )}
+              <p className="text-xs font-medium text-[#64748B]">
+                {filteredChild ? `Bé ${filteredChild.name}` : "Góc Bố Mẹ"}
+              </p>
+            </div>
             <p className="text-sm font-bold tabular-nums text-[#1E3D13]">
               <span className="text-[#D97706]">
                 {formatCoins(filteredChild ? filteredChild.balanceCoins : totalFamilyCoins)}
@@ -1856,6 +1890,9 @@ export function ParentDashboard() {
         {/* ================= TAB 3: TIỆN ÍCH & CÀI ĐẶT ================= */}
         {activeTab === "tien_ich" && (
           <div className="space-y-5">
+            {/* Multi-device Cloud Sync */}
+            <CloudSyncCard onNotice={showNotice} />
+
             {/* Manage Children Profiles */}
             <section className="rounded-3xl border border-[#E5ECE0] bg-white p-4 shadow-sm">
               <div className="flex items-center justify-between gap-2.5">

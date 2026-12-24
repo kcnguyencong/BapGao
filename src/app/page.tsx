@@ -124,6 +124,8 @@ export default function ChildHomePage() {
     proposeGoal,
     rejectGoalProposal,
     claimUnclaimedRewards,
+    cloudBanner,
+    dismissCloudBanner,
   } = useAppStore();
 
   const [activeTab, setActiveTab] = useState<HomeTab>("trang_chu");
@@ -181,6 +183,12 @@ export default function ChildHomePage() {
     const timer = setTimeout(() => setToastMessage(null), 3000);
     return () => clearTimeout(timer);
   }, [toastMessage]);
+
+  useEffect(() => {
+    if (!cloudBanner) return;
+    setToastMessage(cloudBanner);
+    dismissCloudBanner();
+  }, [cloudBanner, dismissCloudBanner]);
 
   // Unclaimed rewards for active child
   const unclaimedRewards = activeChild.unclaimedRewards || [];
