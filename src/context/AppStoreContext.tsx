@@ -134,6 +134,7 @@ interface AppStoreContextValue {
   verifyParentPin: (pin: string) => boolean;
   exportStateJson: () => string;
   importStateJson: (jsonText: string) => { ok: boolean; error?: string };
+  clearAllChildrenData: () => void;
   resetToSeedData: () => void;
   // Cloud Sync (Multi-device via Vercel Storage API)
   isCloudConfigured: boolean;
@@ -1811,9 +1812,48 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const clearAllChildrenData = useCallback(() => {
+    const activeDay = getActiveDayKey();
+    const nowIso = new Date().toISOString();
+    commitLocalState((prev) => {
+      const resetChildren = prev.children.map((c) => ({
+        ...c,
+        balanceCoins: 0,
+        streakDays: 0,
+        lastStreakDate: null,
+        prevStreakDate: null,
+        prevStreakDays: undefined,
+        isStreakFrozen: false,
+        lastStreakMilestoneRewarded: 0,
+        lastDailyBonusDate: null,
+        lastPenaltyDate: null,
+        streakWasBrokenNotice: false,
+        unclaimedRewards: [],
+      }));
+      const emptySnapshots: Record<string, DailySnapshotEntry> = {};
+      for (const c of resetChildren) {
+        emptySnapshots[getSnapshotKey(c.id, activeDay)] = {
+          childId: c.id,
+          date: activeDay,
+          taskIds: [],
+          createdAt: nowIso,
+        };
+      }
+      return {
+        ...prev,
+        children: resetChildren,
+        tasks: [],
+        goals: [],
+        history: [],
+        dailySnapshots: emptySnapshots,
+        lastResetDate: activeDay,
+      };
+    });
+  }, [commitLocalState]);
+
   const resetToSeedData = useCallback(() => {
     commitLocalState(createSeedState());
-  }, []);
+  }, [commitLocalState]);
 
   return (
     <AppStoreContext.Provider
@@ -1854,6 +1894,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
         verifyParentPin,
         exportStateJson,
         importStateJson,
+        clearAllChildrenData,
         resetToSeedData,
         isCloudConfigured,
         cloudProviderLabel,

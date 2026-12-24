@@ -104,6 +104,7 @@ export function ParentDashboard() {
     changeParentPin,
     exportStateJson,
     importStateJson,
+    clearAllChildrenData,
     resetToSeedData,
   } = useAppStore();
 
@@ -1801,35 +1802,62 @@ export function ParentDashboard() {
             </section>
 
             {/* 4E. Khu vực đặt lại dữ liệu (Tách riêng dưới cùng, màu cảnh báo dịu) */}
-            <section className="rounded-3xl border border-red-200/80 bg-red-50/40 p-4">
-              <div className="flex items-center justify-between gap-3">
-                <div className="min-w-0 flex-1">
-                  <h2 className="text-sm font-bold text-red-800">Đặt lại dữ liệu</h2>
-                  <p className="mt-0.5 text-xs font-normal text-red-700/80">
-                    Khôi phục toàn bộ app về dữ liệu mẫu ban đầu (Gạo &amp; Bông)
-                  </p>
-                </div>
+            <section className="space-y-3 rounded-3xl border border-red-200/80 bg-red-50/40 p-4">
+              <div>
+                <h2 className="text-sm font-bold text-red-800">
+                  Xóa &amp; Đặt lại dữ liệu
+                </h2>
+                <p className="mt-0.5 text-xs font-normal leading-relaxed text-red-700/80">
+                  Xóa trắng toàn bộ việc nhà, ước mơ, lịch sử và đưa xu/chuỗi của các bé
+                  về 0 (giữ nguyên tên bé, mã PIN và quy tắc thưởng).
+                </p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   onClick={() =>
                     setConfirmDialog({
-                      title: "Đặt lại toàn bộ dữ liệu",
+                      title: "Xóa trắng toàn bộ dữ liệu các bé",
                       message:
-                        "Bạn chắc chắn muốn đặt lại toàn bộ dữ liệu về mặc định (bé Gạo & bé Bông)? Mọi chỉnh sửa, xu và mục tiêu hiện tại sẽ bị xóa.",
+                        "Bạn chắc chắn muốn xóa hết việc nhà, ước mơ, lịch sử và đưa xu & chuỗi ngày của tất cả các bé về 0 để bắt đầu từ đầu? (Tên bé, mã PIN và quy tắc thưởng vẫn được giữ lại.)",
+                      confirmLabel: "Xác nhận xóa trắng",
+                      tone: "danger",
+                      onConfirm: () => {
+                        clearAllChildrenData();
+                        setDeferredProposalIds([]);
+                        setConfirmDialog(null);
+                        showNotice("Đã xóa trắng toàn bộ dữ liệu các bé về 0!");
+                      },
+                    })
+                  }
+                  className="inline-flex min-h-[42px] cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-2xl bg-red-600 px-3 text-xs font-bold text-white shadow-2xs transition-colors hover:bg-red-700 active:scale-[0.98]"
+                >
+                  <Trash2 className="h-3.5 w-3.5 shrink-0" />
+                  <span>Xóa trắng về 0</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    setConfirmDialog({
+                      title: "Khôi phục dữ liệu mẫu",
+                      message:
+                        "Bạn chắc chắn muốn đặt lại toàn bộ dữ liệu về dữ liệu mẫu ban đầu (bé Gạo & bé Bông)? Mọi chỉnh sửa hiện tại sẽ bị thay thế.",
                       confirmLabel: "Xác nhận đặt lại",
                       tone: "danger",
                       onConfirm: () => {
                         resetToSeedData();
                         setDeferredProposalIds([]);
                         setConfirmDialog(null);
-                        showNotice("Đã đặt lại toàn bộ dữ liệu về mẫu ban đầu.");
+                        showNotice("Đã khôi phục dữ liệu mẫu ban đầu.");
                       },
                     })
                   }
-                  className="inline-flex min-h-[40px] shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-2xl border border-red-200 bg-white px-3.5 text-xs font-bold text-red-600 transition-colors hover:bg-red-600 hover:text-white"
+                  className="inline-flex min-h-[42px] cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-2xl border border-red-200 bg-white px-3 text-xs font-semibold text-red-700 transition-colors hover:bg-red-50 active:scale-[0.98]"
                 >
-                  <Trash2 className="h-3.5 w-3.5 shrink-0" />
-                  <span>Đặt lại dữ liệu</span>
+                  <RotateCcw className="h-3.5 w-3.5 shrink-0" />
+                  <span>Về dữ liệu mẫu</span>
                 </button>
               </div>
             </section>
