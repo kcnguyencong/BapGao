@@ -33,17 +33,21 @@ import {
   AppState,
   AvatarId,
   ChildProfile,
+  DailySnapshotEntry,
   GoalItem,
   HistoryItem,
+  RewardRulesConfig,
   TaskFrequency,
   TaskItem,
   TaskType,
 } from "@/lib/types";
 import {
   createId,
+  getActiveDayKey,
+  getDailySnapshotTasksForChild,
+  getSnapshotKey,
   getYesterdayDateKey,
-  isResponsibilityScheduledToday,
-  STREAK_MILESTONES,
+  isTaskScheduledForDate,
 } from "@/lib/utils";
 
 interface TaskInput {
@@ -52,6 +56,7 @@ interface TaskInput {
   type: TaskType;
   rewardCoins: number;
   frequency: TaskFrequency;
+  effectiveFromDate?: string | null;
 }
 
 interface GoalInput {
@@ -82,10 +87,12 @@ interface AppStoreContextValue {
   ) => void;
   deleteChild: (childId: string) => { ok: boolean; error?: string };
   updateAppName: (appName: string) => void;
+  updateRewardRules: (updates: Partial<RewardRulesConfig>) => void;
   // Child task actions
   markTaskWaitingApproval: (taskId: string) => {
     streakIncremented: boolean;
     newStreakDays: number;
+    dailyBonusCoins?: number;
     milestoneReward?: { days: number; coins: number };
   };
   undoTaskWaitingApproval: (taskId: string) => void;
@@ -727,25 +734,37 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const addChild = useCallback((input: ChildInput): ChildProfile => {
+    const activeDayKey = getActiveDayKey();
     const newChild: ChildProfile = {
       id: createId("child"),
       name: input.name.trim() || "Bé mới",
       avatar: input.avatar || "meo",
       balanceCoins: Math.max(0, Math.round(input.balanceCoins || 0)),
       streakDays: 0,
-      coinToVndRate: Math.max(100, Math.round(input.coinToVndRate || APP_CONFIG.defaultCoinToVndRate)),
+      coinToVndRate: Math.max(0, Math.round(input.coinToVndRate ?? APP_CONFIG.defaultCoinToVndRate)),
       lastStreakDate: null,
       isStreakFrozen: false,
       lastStreakMilestoneRewarded: 0,
+      lastDailyBonusDate: null,
+      lastPenaltyDate: null,
       streakWasBrokenNotice: false,
       unclaimedRewards: [],
     };
     commitLocalState((prev) => ({
       ...prev,
       children: [...prev.children, newChild],
+      dailySnapshots: {
+        ...(prev.dailySnapshots || {}),
+        [getSnapshotKey(newChild.id, activeDayKey)]: {
+          childId: newChild.id,
+          date: activeDayKey,
+          taskIds: [],
+          createdAt: new Date().toISOString(),
+        },
+      },
     }));
     return newChild;
-  }, []);
+  }, [commitLocalState]);
 
   const updateChild = useCallback(
     (
@@ -762,14 +781,14 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
                 avatar: updates.avatar ?? c.avatar,
                 coinToVndRate:
                   updates.coinToVndRate !== undefined
-                    ? Math.max(100, Math.round(updates.coinToVndRate))
+                    ? Math.max(0, Math.round(updates.coinToVndRate))
                     : c.coinToVndRate,
               }
             : c
         ),
       }));
     },
-    []
+    [commitLocalState]
   );
 
   const deleteChild = useCallback(
@@ -796,12 +815,55 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     [state.children.length]
   );
 
-  const updateAppName = useCallback((appName: string) => {
-    commitLocalState((prev) => ({
-      ...prev,
-      appName: appName.trim() || APP_CONFIG.defaultAppName,
-    }));
-  }, []);
+  const updateAppName = useCallback(
+    (appName: string) => {
+      commitLocalState((prev) => ({
+        ...prev,
+        appName: appName.trim() || APP_CONFIG.defaultAppName,
+      }));
+    },
+    [commitLocalState]
+  );
+
+  const updateRewardRules = useCallback(
+    (updates: Partial<RewardRulesConfig>) => {
+      commitLocalState((prev) => {
+        const current = prev.rewardRules;
+        const nextDailyBonus =
+          updates.dailyBonusCoins !== undefined
+            ? Math.max(0, Math.round(updates.dailyBonusCoins))
+            : current.dailyBonusCoins;
+        const nextPenaltyEnabled =
+          updates.missedPenaltyEnabled !== undefined
+            ? Boolean(updates.missedPenaltyEnabled)
+            : current.missedPenaltyEnabled;
+        const nextPenaltyCoins =
+          updates.missedPenaltyCoins !== undefined
+            ? Math.max(0, Math.round(updates.missedPenaltyCoins))
+            : current.missedPenaltyCoins;
+        const nextStreakRewards =
+          updates.streakRewards !== undefined
+            ? updates.streakRewards
+                .map((r) => ({
+                  days: Math.max(1, Math.round(r.days)),
+                  bonusCoins: Math.max(0, Math.round(r.bonusCoins)),
+                }))
+                .sort((a, b) => a.days - b.days)
+            : current.streakRewards;
+
+        return {
+          ...prev,
+          rewardRules: {
+            dailyBonusCoins: nextDailyBonus,
+            streakRewards: nextStreakRewards,
+            missedPenaltyEnabled: nextPenaltyEnabled,
+            missedPenaltyCoins: nextPenaltyCoins,
+          },
+        };
+      });
+    },
+    [commitLocalState]
+  );
 
   const markTaskWaitingApproval = useCallback(
     (
@@ -809,9 +871,10 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     ): {
       streakIncremented: boolean;
       newStreakDays: number;
+      dailyBonusCoins?: number;
       milestoneReward?: { days: number; coins: number };
     } => {
-      const today = getTodayKey();
+      const activeDay = getActiveDayKey();
       const yesterday = getYesterdayDateKey();
 
       // Compute return metadata from current state snapshot
@@ -823,6 +886,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
       let result: {
         streakIncremented: boolean;
         newStreakDays: number;
+        dailyBonusCoins?: number;
         milestoneReward?: { days: number; coins: number };
       } = {
         streakIncremented: false,
@@ -830,18 +894,21 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
       };
 
       if (targetTask && targetTask.status === "chua_lam" && currentChild) {
-        const nextTasksPreview = state.tasks.map((t) =>
-          t.id === taskId ? { ...t, status: "cho_duyet" as const } : t
+        const previewState: AppState = {
+          ...state,
+          tasks: state.tasks.map((t) =>
+            t.id === taskId ? { ...t, status: "cho_duyet" as const } : t
+          ),
+        };
+        const snapshotResp = getDailySnapshotTasksForChild(previewState, currentChild.id).filter(
+          (t) => t.type === "trach_nhiem"
         );
-        const scheduledToday = nextTasksPreview.filter(
-          (t) => t.childId === currentChild.id && isResponsibilityScheduledToday(t)
-        );
-        const allScheduledDone =
+        const allSnapshotRespDone =
           targetTask.type === "trach_nhiem" &&
-          scheduledToday.length > 0 &&
-          scheduledToday.every((t) => t.status === "cho_duyet" || t.status === "hoan_thanh");
+          snapshotResp.length > 0 &&
+          snapshotResp.every((t) => t.status === "cho_duyet" || t.status === "hoan_thanh");
 
-        if (allScheduledDone && currentChild.lastStreakDate !== today) {
+        if (allSnapshotRespDone && currentChild.lastStreakDate !== activeDay) {
           let nextStreak: number;
           if (currentChild.lastStreakDate === yesterday) {
             nextStreak = currentChild.streakDays + 1;
@@ -850,15 +917,26 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
           } else {
             nextStreak = 1;
           }
-          const milestone = [...STREAK_MILESTONES]
-            .reverse()
+          const dailyBonus =
+            state.rewardRules.dailyBonusCoins > 0 &&
+            currentChild.lastDailyBonusDate !== activeDay
+              ? state.rewardRules.dailyBonusCoins
+              : undefined;
+          const milestoneRule = [...state.rewardRules.streakRewards]
+            .sort((a, b) => b.days - a.days)
             .find(
-              (m) => nextStreak >= m.days && m.days > (currentChild.lastStreakMilestoneRewarded || 0)
+              (m) =>
+                nextStreak >= m.days &&
+                m.days > (currentChild.lastStreakMilestoneRewarded || 0) &&
+                m.bonusCoins > 0
             );
           result = {
             streakIncremented: true,
             newStreakDays: nextStreak,
-            milestoneReward: milestone,
+            dailyBonusCoins: dailyBonus,
+            milestoneReward: milestoneRule
+              ? { days: milestoneRule.days, coins: milestoneRule.bonusCoins }
+              : undefined,
           };
         }
       }
@@ -876,18 +954,20 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
         }
 
         const child = prev.children.find((c) => c.id === task.childId);
-        if (!child || child.lastStreakDate === today) {
+        if (!child || child.lastStreakDate === activeDay) {
           return { ...prev, tasks: updatedTasks };
         }
 
-        const scheduledToday = updatedTasks.filter(
-          (t) => t.childId === child.id && isResponsibilityScheduledToday(t)
-        );
-        const allScheduledDone =
-          scheduledToday.length > 0 &&
-          scheduledToday.every((t) => t.status === "cho_duyet" || t.status === "hoan_thanh");
+        const snapshotResp = getDailySnapshotTasksForChild(
+          { ...prev, tasks: updatedTasks },
+          child.id
+        ).filter((t) => t.type === "trach_nhiem");
 
-        if (!allScheduledDone) {
+        const allSnapshotRespDone =
+          snapshotResp.length > 0 &&
+          snapshotResp.every((t) => t.status === "cho_duyet" || t.status === "hoan_thanh");
+
+        if (!allSnapshotRespDone) {
           return { ...prev, tasks: updatedTasks };
         }
 
@@ -903,32 +983,63 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
           nextStreak = 1;
         }
 
-        // Check milestone reward (7 -> +10 xu, 14 -> +20 xu, 30 -> +50 xu)
-        const hitMilestone = [...STREAK_MILESTONES]
-          .reverse()
-          .find((m) => nextStreak >= m.days && m.days > (child.lastStreakMilestoneRewarded || 0));
-
         const nextHistory = [...prev.history];
         const nextUnclaimed = [...(child.unclaimedRewards || [])];
         let nextBalance = child.balanceCoins;
         let nextMilestoneRewarded = child.lastStreakMilestoneRewarded || 0;
+        let nextDailyBonusDate = child.lastDailyBonusDate || null;
+        const nowIso = new Date().toISOString();
+
+        // 1. Daily Responsibility Completion Bonus -> Deferred Gift Box
+        if (
+          prev.rewardRules.dailyBonusCoins > 0 &&
+          child.lastDailyBonusDate !== activeDay
+        ) {
+          const bonus = prev.rewardRules.dailyBonusCoins;
+          const bonusTitle = "Thưởng xong hết việc trách nhiệm hôm nay!";
+          nextBalance += bonus;
+          nextDailyBonusDate = activeDay;
+          nextUnclaimed.push({
+            id: createId("rew"),
+            taskTitle: bonusTitle,
+            amount: bonus,
+          });
+          nextHistory.unshift({
+            id: createId("hist"),
+            childId: child.id,
+            title: bonusTitle,
+            coinsDelta: bonus,
+            type: "thuong_viec",
+            createdAt: nowIso,
+          });
+        }
+
+        // 2. Configurable Streak Milestone Reward (7 / 14 / 30 days) -> Deferred Gift Box
+        const hitMilestone = [...prev.rewardRules.streakRewards]
+          .sort((a, b) => b.days - a.days)
+          .find(
+            (m) =>
+              nextStreak >= m.days &&
+              m.days > (child.lastStreakMilestoneRewarded || 0) &&
+              m.bonusCoins > 0
+          );
 
         if (hitMilestone) {
           const rewardTitle = `Thưởng chuỗi ${hitMilestone.days} ngày chăm chỉ!`;
-          nextBalance += hitMilestone.coins;
+          nextBalance += hitMilestone.bonusCoins;
           nextMilestoneRewarded = hitMilestone.days;
           nextUnclaimed.push({
             id: createId("rew"),
             taskTitle: rewardTitle,
-            amount: hitMilestone.coins,
+            amount: hitMilestone.bonusCoins,
           });
           nextHistory.unshift({
             id: createId("hist"),
             childId: child.id,
             title: rewardTitle,
-            coinsDelta: hitMilestone.coins,
+            coinsDelta: hitMilestone.bonusCoins,
             type: "thuong_viec",
-            createdAt: new Date().toISOString(),
+            createdAt: nowIso,
           });
         }
 
@@ -943,9 +1054,10 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
                   streakDays: nextStreak,
                   prevStreakDays: c.streakDays,
                   prevStreakDate: c.lastStreakDate,
-                  lastStreakDate: today,
+                  lastStreakDate: activeDay,
                   isStreakFrozen: nextFrozen,
                   lastStreakMilestoneRewarded: nextMilestoneRewarded,
+                  lastDailyBonusDate: nextDailyBonusDate,
                   streakWasBrokenNotice: false,
                   unclaimedRewards: nextUnclaimed,
                 }
@@ -957,46 +1069,49 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
 
       return result;
     },
-    [state.tasks, state.children]
+    [state, commitLocalState]
   );
 
-  const undoTaskWaitingApproval = useCallback((taskId: string) => {
-    const today = getTodayKey();
-    commitLocalState((prev) => {
-      const target = prev.tasks.find((t) => t.id === taskId);
-      if (!target || target.status !== "cho_duyet") return prev;
+  const undoTaskWaitingApproval = useCallback(
+    (taskId: string) => {
+      const activeDay = getActiveDayKey();
+      commitLocalState((prev) => {
+        const target = prev.tasks.find((t) => t.id === taskId);
+        if (!target || target.status !== "cho_duyet") return prev;
 
-      const updatedTasks = prev.tasks.map((t) =>
-        t.id === taskId ? { ...t, status: "chua_lam" as const } : t
-      );
+        const updatedTasks = prev.tasks.map((t) =>
+          t.id === taskId ? { ...t, status: "chua_lam" as const } : t
+        );
 
-      // Roll back provisional today streak if undoing a scheduled responsibility task
-      const shouldRollback =
-        target.type === "trach_nhiem" && isResponsibilityScheduledToday(target);
+        const inTodaySnapshot = getDailySnapshotTasksForChild(prev, target.childId).some(
+          (t) => t.id === target.id && t.type === "trach_nhiem"
+        );
 
-      const updatedChildren = shouldRollback
-        ? prev.children.map((c) => {
-            if (c.id !== target.childId || c.lastStreakDate !== today) return c;
-            return {
-              ...c,
-              streakDays:
-                c.prevStreakDays !== undefined
-                  ? c.prevStreakDays
-                  : Math.max(0, c.streakDays - 1),
-              lastStreakDate: c.prevStreakDate !== undefined ? c.prevStreakDate : null,
-              prevStreakDays: undefined,
-              prevStreakDate: undefined,
-            };
-          })
-        : prev.children;
+        const updatedChildren = inTodaySnapshot
+          ? prev.children.map((c) => {
+              if (c.id !== target.childId || c.lastStreakDate !== activeDay) return c;
+              return {
+                ...c,
+                streakDays:
+                  c.prevStreakDays !== undefined
+                    ? c.prevStreakDays
+                    : Math.max(0, c.streakDays - 1),
+                lastStreakDate: c.prevStreakDate !== undefined ? c.prevStreakDate : null,
+                prevStreakDays: undefined,
+                prevStreakDate: undefined,
+              };
+            })
+          : prev.children;
 
-      return {
-        ...prev,
-        children: updatedChildren,
-        tasks: updatedTasks,
-      };
-    });
-  }, []);
+        return {
+          ...prev,
+          children: updatedChildren,
+          tasks: updatedTasks,
+        };
+      });
+    },
+    [commitLocalState]
+  );
 
   const toggleStreakFreeze = useCallback((childId: string) => {
     commitLocalState((prev) => ({
@@ -1134,43 +1249,47 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     return approvedCount;
   }, []);
 
-  const rejectTask = useCallback((taskId: string) => {
-    const today = getTodayKey();
-    commitLocalState((prev) => {
-      const target = prev.tasks.find((t) => t.id === taskId);
-      if (!target || target.status !== "cho_duyet") return prev;
+  const rejectTask = useCallback(
+    (taskId: string) => {
+      const activeDay = getActiveDayKey();
+      commitLocalState((prev) => {
+        const target = prev.tasks.find((t) => t.id === taskId);
+        if (!target || target.status !== "cho_duyet") return prev;
 
-      const updatedTasks = prev.tasks.map((t) =>
-        t.id === taskId ? { ...t, status: "chua_lam" as const } : t
-      );
+        const updatedTasks = prev.tasks.map((t) =>
+          t.id === taskId ? { ...t, status: "chua_lam" as const } : t
+        );
 
-      // If parent rejects a responsibility task from today and today's streak was provisionally added, roll back 1 day
-      const shouldRollback =
-        target.type === "trach_nhiem" && isResponsibilityScheduledToday(target);
+        // If parent rejects a responsibility task from today's snapshot and today's streak was provisionally added, roll back 1 day
+        const inTodaySnapshot = getDailySnapshotTasksForChild(prev, target.childId).some(
+          (t) => t.id === target.id && t.type === "trach_nhiem"
+        );
 
-      const updatedChildren = shouldRollback
-        ? prev.children.map((c) => {
-            if (c.id !== target.childId || c.lastStreakDate !== today) return c;
-            return {
-              ...c,
-              streakDays:
-                c.prevStreakDays !== undefined
-                  ? c.prevStreakDays
-                  : Math.max(0, c.streakDays - 1),
-              lastStreakDate: c.prevStreakDate !== undefined ? c.prevStreakDate : null,
-              prevStreakDays: undefined,
-              prevStreakDate: undefined,
-            };
-          })
-        : prev.children;
+        const updatedChildren = inTodaySnapshot
+          ? prev.children.map((c) => {
+              if (c.id !== target.childId || c.lastStreakDate !== activeDay) return c;
+              return {
+                ...c,
+                streakDays:
+                  c.prevStreakDays !== undefined
+                    ? c.prevStreakDays
+                    : Math.max(0, c.streakDays - 1),
+                lastStreakDate: c.prevStreakDate !== undefined ? c.prevStreakDate : null,
+                prevStreakDays: undefined,
+                prevStreakDate: undefined,
+              };
+            })
+          : prev.children;
 
-      return {
-        ...prev,
-        children: updatedChildren,
-        tasks: updatedTasks,
-      };
-    });
-  }, []);
+        return {
+          ...prev,
+          children: updatedChildren,
+          tasks: updatedTasks,
+        };
+      });
+    },
+    [commitLocalState]
+  );
 
   const resetDailyCompletedTasks = useCallback((childIdFilter?: string | null) => {
     commitLocalState((prev) => ({
@@ -1182,32 +1301,69 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
           : t;
       }),
     }));
-  }, []);
+  }, [commitLocalState]);
 
-  const addTask = useCallback((input: TaskInput) => {
-    const newTask: TaskItem = {
-      id: createId("task"),
-      childId: input.childId,
-      title: input.title.trim(),
-      type: input.type,
-      rewardCoins: input.type === "kiem_them" ? Math.max(1, Math.round(input.rewardCoins)) : 0,
-      frequency: input.frequency,
-      status: "chua_lam",
-      streak: 0,
-    };
-    commitLocalState((prev) => ({
-      ...prev,
-      tasks: [...prev.tasks, newTask],
-    }));
-  }, []);
+  const addTask = useCallback(
+    (input: TaskInput) => {
+      const activeDay = getActiveDayKey();
+      const effectiveFromDate = input.effectiveFromDate ?? null;
+      const newTask: TaskItem = {
+        id: createId("task"),
+        childId: input.childId,
+        title: input.title.trim(),
+        type: input.type,
+        rewardCoins: input.type === "kiem_them" ? Math.max(1, Math.round(input.rewardCoins)) : 0,
+        frequency: input.frequency,
+        status: "chua_lam",
+        streak: 0,
+        effectiveFromDate,
+      };
+      commitLocalState((prev) => {
+        const nextSnapshots: Record<string, DailySnapshotEntry> = {
+          ...(prev.dailySnapshots || {}),
+        };
+        // Only append immediately to today's snapshot if it's an EARN task explicitly effective today
+        const applyTodayForEarn =
+          newTask.type === "kiem_them" &&
+          (!effectiveFromDate || effectiveFromDate <= activeDay) &&
+          isTaskScheduledForDate(newTask, activeDay);
+
+        if (applyTodayForEarn) {
+          const snapKey = getSnapshotKey(newTask.childId, activeDay);
+          const existing = nextSnapshots[snapKey];
+          if (existing) {
+            nextSnapshots[snapKey] = {
+              ...existing,
+              taskIds: Array.from(new Set([...existing.taskIds, newTask.id])),
+            };
+          } else {
+            nextSnapshots[snapKey] = {
+              childId: newTask.childId,
+              date: activeDay,
+              taskIds: [newTask.id],
+              createdAt: new Date().toISOString(),
+            };
+          }
+        }
+        return {
+          ...prev,
+          tasks: [...prev.tasks, newTask],
+          dailySnapshots: nextSnapshots,
+        };
+      });
+    },
+    [commitLocalState]
+  );
 
   const addTaskForChildren = useCallback(
     (childIds: string[], input: Omit<TaskInput, "childId">) => {
       const uniqueIds = Array.from(new Set(childIds)).filter(Boolean);
       if (uniqueIds.length === 0) return;
+      const activeDay = getActiveDayKey();
       const rewardCoins =
         input.type === "kiem_them" ? Math.max(1, Math.round(input.rewardCoins)) : 0;
       const cleanTitle = input.title.trim();
+      const effectiveFromDate = input.effectiveFromDate ?? null;
 
       const newTasks: TaskItem[] = uniqueIds.map((childId, idx) => ({
         id: `${createId("task")}-${idx}`,
@@ -1218,34 +1374,101 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
         frequency: input.frequency,
         status: "chua_lam",
         streak: 0,
+        effectiveFromDate,
       }));
 
-      commitLocalState((prev) => ({
-        ...prev,
-        tasks: [...prev.tasks, ...newTasks],
-      }));
+      commitLocalState((prev) => {
+        const nextSnapshots: Record<string, DailySnapshotEntry> = {
+          ...(prev.dailySnapshots || {}),
+        };
+        for (const task of newTasks) {
+          const applyTodayForEarn =
+            task.type === "kiem_them" &&
+            (!effectiveFromDate || effectiveFromDate <= activeDay) &&
+            isTaskScheduledForDate(task, activeDay);
+          if (applyTodayForEarn) {
+            const snapKey = getSnapshotKey(task.childId, activeDay);
+            const existing = nextSnapshots[snapKey];
+            if (existing) {
+              nextSnapshots[snapKey] = {
+                ...existing,
+                taskIds: Array.from(new Set([...existing.taskIds, task.id])),
+              };
+            } else {
+              nextSnapshots[snapKey] = {
+                childId: task.childId,
+                date: activeDay,
+                taskIds: [task.id],
+                createdAt: new Date().toISOString(),
+              };
+            }
+          }
+        }
+        return {
+          ...prev,
+          tasks: [...prev.tasks, ...newTasks],
+          dailySnapshots: nextSnapshots,
+        };
+      });
     },
-    []
+    [commitLocalState]
   );
 
-  const updateTask = useCallback((taskId: string, input: TaskInput) => {
-    commitLocalState((prev) => ({
-      ...prev,
-      tasks: prev.tasks.map((t) =>
-        t.id === taskId
-          ? {
-              ...t,
-              childId: input.childId,
-              title: input.title.trim(),
-              type: input.type,
-              rewardCoins:
-                input.type === "kiem_them" ? Math.max(1, Math.round(input.rewardCoins)) : 0,
-              frequency: input.frequency,
+  const updateTask = useCallback(
+    (taskId: string, input: TaskInput) => {
+      const activeDay = getActiveDayKey();
+      commitLocalState((prev) => {
+        const existingTask = prev.tasks.find((t) => t.id === taskId);
+        if (!existingTask) return prev;
+        const nextEffective =
+          input.effectiveFromDate !== undefined
+            ? input.effectiveFromDate
+            : existingTask.effectiveFromDate ?? null;
+
+        const updatedTask: TaskItem = {
+          ...existingTask,
+          childId: input.childId,
+          title: input.title.trim(),
+          type: input.type,
+          rewardCoins:
+            input.type === "kiem_them" ? Math.max(1, Math.round(input.rewardCoins)) : 0,
+          frequency: input.frequency,
+          effectiveFromDate: nextEffective,
+        };
+
+        const nextSnapshots: Record<string, DailySnapshotEntry> = {
+          ...(prev.dailySnapshots || {}),
+        };
+        if (updatedTask.type === "kiem_them") {
+          const snapKey = getSnapshotKey(updatedTask.childId, activeDay);
+          const snap = nextSnapshots[snapKey];
+          if (snap) {
+            const shouldIncludeToday =
+              (!nextEffective || nextEffective <= activeDay) &&
+              isTaskScheduledForDate(updatedTask, activeDay);
+            if (shouldIncludeToday && !snap.taskIds.includes(updatedTask.id)) {
+              nextSnapshots[snapKey] = {
+                ...snap,
+                taskIds: [...snap.taskIds, updatedTask.id],
+              };
+            } else if (!shouldIncludeToday && snap.taskIds.includes(updatedTask.id)) {
+              nextSnapshots[snapKey] = {
+                ...snap,
+                taskIds: snap.taskIds.filter((id) => id !== updatedTask.id),
+              };
             }
-          : t
-      ),
-    }));
-  }, []);
+          }
+        }
+
+        return {
+          ...prev,
+          tasks: prev.tasks.map((t) => (t.id === taskId ? updatedTask : t)),
+          dailySnapshots: nextSnapshots,
+        };
+      });
+    },
+    [commitLocalState]
+  );
 
   const toggleTaskHidden = useCallback((taskId: string) => {
     commitLocalState((prev) => ({
@@ -1603,6 +1826,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
         updateChild,
         deleteChild,
         updateAppName,
+        updateRewardRules,
         markTaskWaitingApproval,
         undoTaskWaitingApproval,
         toggleStreakFreeze,

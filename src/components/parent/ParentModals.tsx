@@ -25,6 +25,9 @@ import {
   formatCoins,
   formatHistoryDate,
   formatVnd,
+  getActiveDayKey,
+  getTomorrowDateKey,
+  isAfterSixAm,
 } from "@/lib/utils";
 import { AVATAR_OPTIONS, ChildAvatar } from "@/components/ChildAvatar";
 import { ParentModal } from "./ParentModal";
@@ -255,6 +258,7 @@ interface TaskFormModalProps {
     type: TaskType;
     rewardCoins: number;
     frequency: TaskFrequency;
+    effectiveFromDate: string | null;
   }) => void;
 }
 
@@ -272,17 +276,28 @@ export function TaskFormModal({
   const [type, setType] = useState<TaskType>("kiem_them");
   const [rewardStr, setRewardStr] = useState("5");
   const [frequency, setFrequency] = useState<TaskFrequency>("hang_ngay");
+  const [applyTiming, setApplyTiming] = useState<"tomorrow" | "today">("tomorrow");
   const [error, setError] = useState<string | null>(null);
+
+  const afterSix = isAfterSixAm();
+  const activeDayKey = getActiveDayKey();
+  const tomorrowKey = getTomorrowDateKey();
 
   useEffect(() => {
     if (!isOpen) return;
     setError(null);
+    const curActiveDay = getActiveDayKey();
     if (editingTask) {
       setChildIds([editingTask.childId]);
       setTitle(editingTask.title);
       setType(editingTask.type);
       setRewardStr(String(editingTask.rewardCoins || 5));
       setFrequency(editingTask.frequency);
+      setApplyTiming(
+        editingTask.effectiveFromDate && editingTask.effectiveFromDate > curActiveDay
+          ? "tomorrow"
+          : "today"
+      );
     } else {
       const initial = defaultChildId
         ? [defaultChildId]
@@ -292,6 +307,7 @@ export function TaskFormModal({
       setType(defaultType);
       setRewardStr("5");
       setFrequency("hang_ngay");
+      setApplyTiming("tomorrow");
     }
   }, [isOpen, editingTask, defaultChildId, defaultType, childrenList]);
 
@@ -322,6 +338,21 @@ export function TaskFormModal({
       setError("Số xu thưởng phải từ 1 xu trở lên.");
       return;
     }
+    let effectiveFromDate: string | null = editingTask?.effectiveFromDate ?? null;
+    if (!editingTask) {
+      if (afterSix) {
+        if (type === "trach_nhiem") {
+          effectiveFromDate = tomorrowKey;
+        } else {
+          effectiveFromDate = applyTiming === "today" ? activeDayKey : tomorrowKey;
+        }
+      } else {
+        effectiveFromDate = null;
+      }
+    } else if (type === "kiem_them") {
+      effectiveFromDate = applyTiming === "today" ? activeDayKey : tomorrowKey;
+    }
+
     onSave({
       editingId: editingTask ? editingTask.id : null,
       childIds,
@@ -329,6 +360,7 @@ export function TaskFormModal({
       type,
       rewardCoins: reward,
       frequency,
+      effectiveFromDate,
     });
     onClose();
   };
@@ -505,6 +537,37 @@ export function TaskFormModal({
           </div>
         </div>
 
+        {/* Effective Date selector for Earn tasks (Ngày mai | Hôm nay) */}
+        {type === "kiem_them" && (afterSix || Boolean(editingTask?.effectiveFromDate)) && (
+          <div className="flex items-center justify-between gap-2 rounded-2xl border border-[#E5ECE0] bg-[#FAFDF8] px-3 py-2.5">
+            <span className="text-xs font-semibold text-[#1E3D13]">Áp dụng từ:</span>
+            <div className="grid grid-cols-2 gap-1 rounded-xl bg-[#EBF2E5] p-0.5">
+              <button
+                type="button"
+                onClick={() => setApplyTiming("tomorrow")}
+                className={`min-h-[32px] cursor-pointer whitespace-nowrap rounded-lg px-3 text-xs font-semibold transition-all ${
+                  applyTiming === "tomorrow"
+                    ? "bg-white text-[#1E3D13] shadow-2xs"
+                    : "text-[#4D6345] hover:text-[#1E3D13]"
+                }`}
+              >
+                Ngày mai
+              </button>
+              <button
+                type="button"
+                onClick={() => setApplyTiming("today")}
+                className={`min-h-[32px] cursor-pointer whitespace-nowrap rounded-lg px-3 text-xs font-semibold transition-all ${
+                  applyTiming === "today"
+                    ? "bg-[#46B11D] text-white shadow-2xs"
+                    : "text-[#4D6345] hover:text-[#1E3D13]"
+                }`}
+              >
+                Hôm nay
+              </button>
+            </div>
+          </div>
+        )}
+
         {error && (
           <p className="rounded-xl bg-red-50 px-3 py-2 text-xs font-medium text-red-700" role="alert">
             {error}
@@ -526,6 +589,14 @@ export function TaskFormModal({
             {editingTask ? "Lưu thay đổi" : "Lưu việc nhà"}
           </button>
         </div>
+
+        {/* Friendly notice when adding a Responsibility task after 06:00 */}
+        {!editingTask && afterSix && type === "trach_nhiem" && (
+          <p className="rounded-xl bg-[#FFF8EB] px-3 py-2 text-center text-[11px] font-medium leading-relaxed text-[#92400E]">
+            Việc trách nhiệm mới sẽ bắt đầu xuất hiện vào 06:00 sáng mai để bé không bị bất
+            ngờ hôm nay.
+          </p>
+        )}
       </form>
     </ParentModal>
   );

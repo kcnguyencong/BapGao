@@ -1,4 +1,23 @@
-import { TaskFrequency, TaskItem } from "./types";
+import {
+  AppState,
+  RewardRulesConfig,
+  StreakRewardRule,
+  TaskFrequency,
+  TaskItem,
+} from "./types";
+
+export const DEFAULT_STREAK_REWARDS: StreakRewardRule[] = [
+  { days: 7, bonusCoins: 10 },
+  { days: 14, bonusCoins: 20 },
+  { days: 30, bonusCoins: 50 },
+];
+
+export const DEFAULT_REWARD_RULES: RewardRulesConfig = {
+  dailyBonusCoins: 10,
+  streakRewards: DEFAULT_STREAK_REWARDS,
+  missedPenaltyEnabled: false,
+  missedPenaltyCoins: 5,
+};
 
 export const STREAK_MILESTONES: { days: number; coins: number }[] = [
   { days: 7, coins: 10 },
@@ -14,8 +33,46 @@ export function getLocalDateKey(date = new Date()): string {
 }
 
 export function getYesterdayDateKey(fromDate = new Date()): string {
-  const copy = new Date(fromDate.getFullYear(), fromDate.getMonth(), fromDate.getDate() - 1, 12);
+  const copy = new Date(
+    fromDate.getFullYear(),
+    fromDate.getMonth(),
+    fromDate.getDate() - 1,
+    12
+  );
   return getLocalDateKey(copy);
+}
+
+export function getTomorrowDateKey(fromDate = new Date()): string {
+  const copy = new Date(
+    fromDate.getFullYear(),
+    fromDate.getMonth(),
+    fromDate.getDate() + 1,
+    12
+  );
+  return getLocalDateKey(copy);
+}
+
+export function isAfterSixAm(now = new Date()): boolean {
+  return now.getHours() >= 6;
+}
+
+/**
+ * Active logical task day:
+ * - From 06:00 onward -> today's YYYY-MM-DD
+ * - Before 06:00 -> still yesterday's YYYY-MM-DD until 06:00 morning snapshot locks in
+ */
+export function getActiveDayKey(now = new Date()): string {
+  return isAfterSixAm(now) ? getLocalDateKey(now) : getYesterdayDateKey(now);
+}
+
+export function getSnapshotKey(childId: string, dateKey: string): string {
+  return `${childId}::${dateKey}`;
+}
+
+export function formatShortVietnameseDate(dateKey: string): string {
+  const parts = dateKey.split("-");
+  if (parts.length !== 3) return dateKey;
+  return `${parts[2]}/${parts[1]}`;
 }
 
 export function daysBetweenDateKeys(olderKey: string, newerKey: string): number {
@@ -27,15 +84,44 @@ export function daysBetweenDateKeys(olderKey: string, newerKey: string): number 
   return Math.round((newer.getTime() - older.getTime()) / (24 * 60 * 60 * 1000));
 }
 
-export function isResponsibilityScheduledToday(task: TaskItem, now = new Date()): boolean {
-  if (task.type !== "trach_nhiem" || task.isHidden) return false;
+export function isTaskScheduledForDate(task: TaskItem, dateKey: string): boolean {
+  if (task.isHidden) return false;
+  if (task.effectiveFromDate && task.effectiveFromDate > dateKey) return false;
   if (task.frequency === "hang_ngay") return true;
   if (task.frequency === "cuoi_tuan") {
-    const day = now.getDay();
+    const [y, m, d] = dateKey.split("-").map(Number);
+    if (!y || !m || !d) return false;
+    const day = new Date(y, m - 1, d, 12, 0, 0).getDay();
     return day === 0 || day === 6;
   }
-  const todayKey = getLocalDateKey(now);
-  return task.status !== "hoan_thanh" || task.lastCompletedDate === todayKey;
+  return task.status !== "hoan_thanh" || task.lastCompletedDate === dateKey;
+}
+
+export function getDailySnapshotTasksForChild(
+  state: AppState,
+  childId: string,
+  now = new Date()
+): TaskItem[] {
+  const activeDay = getActiveDayKey(now);
+  const snapshot =
+    state.dailySnapshots?.[getSnapshotKey(childId, activeDay)] ||
+    state.dailySnapshots?.[getSnapshotKey(childId, getLocalDateKey(now))];
+
+  if (snapshot) {
+    const idSet = new Set(snapshot.taskIds);
+    return state.tasks.filter(
+      (t) => t.childId === childId && !t.isHidden && idSet.has(t.id)
+    );
+  }
+
+  return state.tasks.filter(
+    (t) => t.childId === childId && isTaskScheduledForDate(t, activeDay)
+  );
+}
+
+export function isResponsibilityScheduledToday(task: TaskItem, now = new Date()): boolean {
+  if (task.type !== "trach_nhiem") return false;
+  return isTaskScheduledForDate(task, getActiveDayKey(now));
 }
 
 export function formatVndNumber(coins: number, rate: number): string {

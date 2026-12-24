@@ -1,6 +1,13 @@
 import { APP_CONFIG } from "./appConfig";
-import { AppState } from "./types";
-import { getLocalDateKey, getYesterdayDateKey } from "./utils";
+import { AppState, DailySnapshotEntry, TaskItem } from "./types";
+import {
+  DEFAULT_REWARD_RULES,
+  getActiveDayKey,
+  getLocalDateKey,
+  getSnapshotKey,
+  getYesterdayDateKey,
+  isTaskScheduledForDate,
+} from "./utils";
 
 export function getTodayKey(): string {
   return getLocalDateKey();
@@ -9,7 +16,113 @@ export function getTodayKey(): string {
 export function createSeedState(): AppState {
   const now = Date.now();
   const dayMs = 24 * 60 * 60 * 1000;
+  const activeDayKey = getActiveDayKey();
   const yesterdayKey = getYesterdayDateKey();
+
+  const seedTasks: TaskItem[] = [
+    // Việc của Gạo
+    {
+      id: "task-gao-1",
+      childId: "child-gao",
+      title: "Đánh răng & rửa mặt",
+      type: "trach_nhiem",
+      rewardCoins: 0,
+      frequency: "hang_ngay",
+      status: "chua_lam",
+      streak: 5,
+      effectiveFromDate: null,
+    },
+    {
+      id: "task-gao-2",
+      childId: "child-gao",
+      title: "Dọn bàn học & cặp sách",
+      type: "trach_nhiem",
+      rewardCoins: 0,
+      frequency: "hang_ngay",
+      status: "chua_lam",
+      streak: 3,
+      effectiveFromDate: null,
+    },
+    {
+      id: "task-gao-3",
+      childId: "child-gao",
+      title: "Phụ mẹ nhặt rau dọn cơm",
+      type: "kiem_them",
+      rewardCoins: 5,
+      frequency: "hang_ngay",
+      status: "chua_lam",
+      streak: 2,
+      effectiveFromDate: null,
+    },
+    {
+      id: "task-gao-4",
+      childId: "child-gao",
+      title: "Quét nhà & tưới cây",
+      type: "kiem_them",
+      rewardCoins: 10,
+      frequency: "cuoi_tuan",
+      status: "chua_lam",
+      streak: 1,
+      effectiveFromDate: null,
+    },
+    // Việc của Bông
+    {
+      id: "task-bong-1",
+      childId: "child-bong",
+      title: "Cất đồ chơi gọn gàng",
+      type: "trach_nhiem",
+      rewardCoins: 0,
+      frequency: "hang_ngay",
+      status: "chua_lam",
+      streak: 2,
+      effectiveFromDate: null,
+    },
+    {
+      id: "task-bong-2",
+      childId: "child-bong",
+      title: "Tự mặc quần áo buổi sáng",
+      type: "trach_nhiem",
+      rewardCoins: 0,
+      frequency: "hang_ngay",
+      status: "chua_lam",
+      streak: 2,
+      effectiveFromDate: null,
+    },
+    {
+      id: "task-bong-3",
+      childId: "child-bong",
+      title: "Xếp dép ngay ngắn lên kệ",
+      type: "kiem_them",
+      rewardCoins: 5,
+      frequency: "hang_ngay",
+      status: "chua_lam",
+      streak: 1,
+      effectiveFromDate: null,
+    },
+    {
+      id: "task-bong-4",
+      childId: "child-bong",
+      title: "Phụ mẹ gấp khăn nhỏ",
+      type: "kiem_them",
+      rewardCoins: 5,
+      frequency: "cuoi_tuan",
+      status: "chua_lam",
+      streak: 0,
+      effectiveFromDate: null,
+    },
+  ];
+
+  const seedSnapshots: Record<string, DailySnapshotEntry> = {};
+  for (const childId of ["child-gao", "child-bong"]) {
+    seedSnapshots[getSnapshotKey(childId, activeDayKey)] = {
+      childId,
+      date: activeDayKey,
+      taskIds: seedTasks
+        .filter((t) => t.childId === childId && isTaskScheduledForDate(t, activeDayKey))
+        .map((t) => t.id),
+      createdAt: new Date(now).toISOString(),
+    };
+  }
 
   return {
     version: 2,
@@ -27,6 +140,8 @@ export function createSeedState(): AppState {
         lastStreakDate: yesterdayKey,
         isStreakFrozen: false,
         lastStreakMilestoneRewarded: 0,
+        lastDailyBonusDate: null,
+        lastPenaltyDate: null,
         streakWasBrokenNotice: false,
         unclaimedRewards: [],
       },
@@ -40,94 +155,13 @@ export function createSeedState(): AppState {
         lastStreakDate: yesterdayKey,
         isStreakFrozen: false,
         lastStreakMilestoneRewarded: 0,
+        lastDailyBonusDate: null,
+        lastPenaltyDate: null,
         streakWasBrokenNotice: false,
         unclaimedRewards: [],
       },
     ],
-    tasks: [
-      // Việc của Gạo
-      {
-        id: "task-gao-1",
-        childId: "child-gao",
-        title: "Đánh răng & rửa mặt",
-        type: "trach_nhiem",
-        rewardCoins: 0,
-        frequency: "hang_ngay",
-        status: "chua_lam",
-        streak: 5,
-      },
-      {
-        id: "task-gao-2",
-        childId: "child-gao",
-        title: "Dọn bàn học & cặp sách",
-        type: "trach_nhiem",
-        rewardCoins: 0,
-        frequency: "hang_ngay",
-        status: "chua_lam",
-        streak: 3,
-      },
-      {
-        id: "task-gao-3",
-        childId: "child-gao",
-        title: "Phụ mẹ nhặt rau dọn cơm",
-        type: "kiem_them",
-        rewardCoins: 5,
-        frequency: "hang_ngay",
-        status: "chua_lam",
-        streak: 2,
-      },
-      {
-        id: "task-gao-4",
-        childId: "child-gao",
-        title: "Quét nhà & tưới cây",
-        type: "kiem_them",
-        rewardCoins: 10,
-        frequency: "cuoi_tuan",
-        status: "chua_lam",
-        streak: 1,
-      },
-      // Việc của Bông
-      {
-        id: "task-bong-1",
-        childId: "child-bong",
-        title: "Cất đồ chơi gọn gàng",
-        type: "trach_nhiem",
-        rewardCoins: 0,
-        frequency: "hang_ngay",
-        status: "chua_lam",
-        streak: 2,
-      },
-      {
-        id: "task-bong-2",
-        childId: "child-bong",
-        title: "Tự mặc quần áo buổi sáng",
-        type: "trach_nhiem",
-        rewardCoins: 0,
-        frequency: "hang_ngay",
-        status: "chua_lam",
-        streak: 2,
-      },
-      {
-        id: "task-bong-3",
-        childId: "child-bong",
-        title: "Xếp dép ngay ngắn lên kệ",
-        type: "kiem_them",
-        rewardCoins: 5,
-        frequency: "hang_ngay",
-        status: "chua_lam",
-        streak: 1,
-      },
-      {
-        id: "task-bong-4",
-        childId: "child-bong",
-        title: "Phụ mẹ gấp khăn nhỏ",
-        type: "kiem_them",
-        rewardCoins: 5,
-        frequency: "cuoi_tuan",
-        status: "chua_lam",
-        streak: 0,
-      },
-    ],
+    tasks: seedTasks,
     goals: [
       // Mục tiêu của Gạo
       {
@@ -224,6 +258,11 @@ export function createSeedState(): AppState {
         createdAt: new Date(now - 2 * dayMs).toISOString(),
       },
     ],
-    lastResetDate: getTodayKey(),
+    rewardRules: {
+      ...DEFAULT_REWARD_RULES,
+      streakRewards: DEFAULT_REWARD_RULES.streakRewards.map((r) => ({ ...r })),
+    },
+    dailySnapshots: seedSnapshots,
+    lastResetDate: activeDayKey,
   };
 }

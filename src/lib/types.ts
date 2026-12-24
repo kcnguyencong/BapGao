@@ -14,6 +14,25 @@ export type HistoryType =
   | "dieu_chinh"
   | "doi_thuong";
 
+export interface StreakRewardRule {
+  days: number;
+  bonusCoins: number;
+}
+
+export interface RewardRulesConfig {
+  dailyBonusCoins: number;
+  streakRewards: StreakRewardRule[];
+  missedPenaltyEnabled: boolean;
+  missedPenaltyCoins: number;
+}
+
+export interface DailySnapshotEntry {
+  childId: string;
+  date: string; // YYYY-MM-DD
+  taskIds: string[];
+  createdAt: string;
+}
+
 export interface UnclaimedReward {
   id: string;
   taskTitle: string;
@@ -32,6 +51,8 @@ export interface ChildProfile {
   prevStreakDays?: number;
   isStreakFrozen: boolean;
   lastStreakMilestoneRewarded: number;
+  lastDailyBonusDate?: string | null;
+  lastPenaltyDate: string | null;
   streakWasBrokenNotice?: boolean;
   unclaimedRewards: UnclaimedReward[];
 }
@@ -47,6 +68,7 @@ export interface TaskItem {
   streak: number;
   lastCompletedDate?: string;
   isHidden?: boolean;
+  effectiveFromDate: string | null;
 }
 
 export interface GoalItem {
@@ -79,5 +101,7 @@ export interface AppState {
   tasks: TaskItem[];
   goals: GoalItem[];
   history: HistoryItem[];
+  rewardRules: RewardRulesConfig;
+  dailySnapshots: Record<string, DailySnapshotEntry>;
   lastResetDate: string;
 }

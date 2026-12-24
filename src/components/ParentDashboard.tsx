@@ -34,10 +34,18 @@ import {
 import { APP_CONFIG } from "@/lib/appConfig";
 import { useAppStore } from "@/context/AppStoreContext";
 import { ChildProfile, GoalItem, TaskItem } from "@/lib/types";
-import { formatCoins, formatFrequencyLabel, formatVnd } from "@/lib/utils";
+import {
+  formatCoins,
+  formatFrequencyLabel,
+  formatShortVietnameseDate,
+  formatVnd,
+  getActiveDayKey,
+  getTomorrowDateKey,
+} from "@/lib/utils";
 import { ChildAvatar } from "@/components/ChildAvatar";
 import { CloudSyncCard } from "@/components/CloudSyncCard";
 import { ConfirmDeleteModal } from "@/components/parent/ConfirmDeleteModal";
+import { RewardRulesCard } from "@/components/parent/RewardRulesCard";
 import {
   AdjustCoinsModal,
   ApproveWishModal,
@@ -73,6 +81,7 @@ export function ParentDashboard() {
     updateChild,
     deleteChild,
     updateAppName,
+    updateRewardRules,
     toggleStreakFreeze,
     approveTask,
     approveAllPendingTasks,
@@ -331,6 +340,11 @@ export function ParentDashboard() {
     const owner = getChildById(task.childId);
     const isEarn = task.type === "kiem_them";
     const isHidden = Boolean(task.isHidden);
+    const activeDayKey = getActiveDayKey();
+    const tomorrowKey = getTomorrowDateKey();
+    const isScheduledFuture = Boolean(
+      task.effectiveFromDate && task.effectiveFromDate > activeDayKey
+    );
 
     return (
       <article
@@ -351,6 +365,13 @@ export function ParentDashboard() {
               <span className="rounded-full bg-[#F7F9F4] px-2 py-0.5 text-[11px] font-medium text-[#64748B]">
                 {formatFrequencyLabel(task.frequency)}
               </span>
+              {isScheduledFuture && task.effectiveFromDate && (
+                <span className="rounded-full bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-[#0369A1]">
+                  {task.effectiveFromDate === tomorrowKey
+                    ? "Từ 06:00 ngày mai"
+                    : `Từ ${formatShortVietnameseDate(task.effectiveFromDate)}`}
+                </span>
+              )}
               {isHidden && (
                 <span className="rounded-full bg-stone-100 px-2 py-0.5 text-[11px] font-semibold text-stone-600">
                   Đang tạm ẩn
@@ -1114,6 +1135,13 @@ export function ParentDashboard() {
               </button>
             </div>
 
+            {/* Reward & Streak Rules Card at the top of Danh sách Việc nhà */}
+            <RewardRulesCard
+              rules={state.rewardRules}
+              onSave={updateRewardRules}
+              onNotice={showNotice}
+            />
+
             {renderSimpleChildFilter()}
 
             {completedRepeatableCount > 0 && (
@@ -1248,6 +1276,13 @@ export function ParentDashboard() {
                 <span>Thêm ước mơ gợi ý</span>
               </button>
             </div>
+
+            {/* Reward & Streak Rules Card at the top of Danh sách Việc nhà */}
+            <RewardRulesCard
+              rules={state.rewardRules}
+              onSave={updateRewardRules}
+              onNotice={showNotice}
+            />
 
             {renderSimpleChildFilter()}
 
@@ -1806,6 +1841,7 @@ export function ParentDashboard() {
               type: payload.type,
               rewardCoins: payload.rewardCoins,
               frequency: payload.frequency,
+              effectiveFromDate: payload.effectiveFromDate,
             });
             showNotice("Đã cập nhật công việc.");
           } else {
@@ -1814,11 +1850,18 @@ export function ParentDashboard() {
               type: payload.type,
               rewardCoins: payload.rewardCoins,
               frequency: payload.frequency,
+              effectiveFromDate: payload.effectiveFromDate,
             });
+            const startsTomorrow = Boolean(
+              payload.effectiveFromDate &&
+                payload.effectiveFromDate > getActiveDayKey()
+            );
             showNotice(
-              payload.childIds.length > 1
-                ? `Đã thêm việc cho ${payload.childIds.length} bé!`
-                : "Đã thêm việc nhà mới!"
+              startsTomorrow
+                ? "Đã lưu việc mới (sẽ xuất hiện từ 06:00 sáng mai)."
+                : payload.childIds.length > 1
+                  ? `Đã thêm việc cho ${payload.childIds.length} bé!`
+                  : "Đã thêm việc nhà mới!"
             );
           }
         }}

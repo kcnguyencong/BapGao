@@ -1,7 +1,114 @@
 import { APP_CONFIG } from "./appConfig";
-import { createSeedState, getTodayKey } from "./seedData";
-import { AppState, AvatarId, ChildProfile, GoalItem, GoalStatus } from "./types";
-import { daysBetweenDateKeys, getYesterdayDateKey } from "./utils";
+import { createSeedState } from "./seedData";
+import {
+  AppState,
+  AvatarId,
+  ChildProfile,
+  DailySnapshotEntry,
+  GoalItem,
+  GoalStatus,
+  HistoryItem,
+  RewardRulesConfig,
+  StreakRewardRule,
+} from "./types";
+import {
+  createId,
+  daysBetweenDateKeys,
+  DEFAULT_REWARD_RULES,
+  DEFAULT_STREAK_REWARDS,
+  formatShortVietnameseDate,
+  getActiveDayKey,
+  getLocalDateKey,
+  getSnapshotKey,
+  getYesterdayDateKey,
+  isAfterSixAm,
+  isTaskScheduledForDate,
+} from "./utils";
+
+function normalizeRewardRules(raw: unknown): RewardRulesConfig {
+  if (!raw || typeof raw !== "object") {
+    return {
+      ...DEFAULT_REWARD_RULES,
+      streakRewards: DEFAULT_STREAK_REWARDS.map((r) => ({ ...r })),
+    };
+  }
+  const obj = raw as Record<string, unknown>;
+  const dailyBonusCoins =
+    typeof obj.dailyBonusCoins === "number" && Number.isFinite(obj.dailyBonusCoins)
+      ? Math.max(0, Math.round(obj.dailyBonusCoins))
+      : DEFAULT_REWARD_RULES.dailyBonusCoins;
+  const missedPenaltyEnabled = Boolean(obj.missedPenaltyEnabled);
+  const missedPenaltyCoins =
+    typeof obj.missedPenaltyCoins === "number" && Number.isFinite(obj.missedPenaltyCoins)
+      ? Math.max(0, Math.round(obj.missedPenaltyCoins))
+      : DEFAULT_REWARD_RULES.missedPenaltyCoins;
+
+  let streakRewards: StreakRewardRule[] = DEFAULT_STREAK_REWARDS.map((r) => ({ ...r }));
+  if (Array.isArray(obj.streakRewards) && obj.streakRewards.length > 0) {
+    const parsed = obj.streakRewards
+      .filter((r): r is Record<string, unknown> => Boolean(r && typeof r === "object"))
+      .map((r) => ({
+        days:
+          typeof r.days === "number" && Number.isFinite(r.days)
+            ? Math.max(1, Math.round(r.days))
+            : 0,
+        bonusCoins:
+          typeof r.bonusCoins === "number" && Number.isFinite(r.bonusCoins)
+            ? Math.max(0, Math.round(r.bonusCoins))
+            : 0,
+      }))
+      .filter((r) => r.days > 0)
+      .sort((a, b) => a.days - b.days);
+    if (parsed.length > 0) {
+      streakRewards = parsed;
+    }
+  }
+
+  return {
+    dailyBonusCoins,
+    streakRewards,
+    missedPenaltyEnabled,
+    missedPenaltyCoins,
+  };
+}
+
+function normalizeDailySnapshots(
+  raw: unknown,
+  validChildIds: Set<string>
+): Record<string, DailySnapshotEntry> {
+  if (!raw || typeof raw !== "object") return {};
+  const obj = raw as Record<string, unknown>;
+  const result: Record<string, DailySnapshotEntry> = {};
+
+  for (const [key, val] of Object.entries(obj)) {
+    if (!val || typeof val !== "object") continue;
+    const entry = val as Record<string, unknown>;
+    const childId = typeof entry.childId === "string" ? entry.childId : "";
+    const date =
+      typeof entry.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(entry.date)
+        ? entry.date
+        : "";
+    if (!childId || !date || !validChildIds.has(childId)) continue;
+    const taskIds = Array.isArray(entry.taskIds)
+      ? Array.from(
+          new Set(
+            entry.taskIds.filter((id): id is string => typeof id === "string" && Boolean(id))
+          )
+        )
+      : [];
+    const normalizedKey = getSnapshotKey(childId, date);
+    result[normalizedKey] = {
+      childId,
+      date,
+      taskIds,
+      createdAt:
+        typeof entry.createdAt === "string" ? entry.createdAt : new Date().toISOString(),
+    };
+    void key;
+  }
+
+  return result;
+}
 
 function ensurePrimaryGoalPerChild(children: ChildProfile[], goals: GoalItem[]): GoalItem[] {
   const result = goals.map((g) => ({ ...g }));
@@ -74,6 +181,14 @@ export function normalizeAppState(raw: unknown): AppState | null {
           Number.isFinite(c.lastStreakMilestoneRewarded)
             ? Math.max(0, Math.round(c.lastStreakMilestoneRewarded))
             : 0,
+        lastDailyBonusDate:
+          typeof c.lastDailyBonusDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(c.lastDailyBonusDate)
+            ? c.lastDailyBonusDate
+            : null,
+        lastPenaltyDate:
+          typeof c.lastPenaltyDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(c.lastPenaltyDate)
+            ? c.lastPenaltyDate
+            : null,
         streakWasBrokenNotice: Boolean(c.streakWasBrokenNotice),
         unclaimedRewards: Array.isArray(c.unclaimedRewards)
           ? c.unclaimedRewards
@@ -162,6 +277,10 @@ export function normalizeAppState(raw: unknown): AppState | null {
         lastCompletedDate:
           typeof t.lastCompletedDate === "string" ? t.lastCompletedDate : undefined,
         isHidden: Boolean(t.isHidden),
+        effectiveFromDate:
+          typeof t.effectiveFromDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(t.effectiveFromDate)
+            ? t.effectiveFromDate
+            : null,
       }));
 
     const normalizedHistory = obj.history
@@ -186,6 +305,10 @@ export function normalizeAppState(raw: unknown): AppState | null {
         createdAt: typeof h.createdAt === "string" ? h.createdAt : new Date().toISOString(),
       }));
 
+    const validChildIds = new Set(validChildren.map((c) => c.id));
+    const rewardRules = normalizeRewardRules(obj.rewardRules);
+    const dailySnapshots = normalizeDailySnapshots(obj.dailySnapshots, validChildIds);
+
     return normalizeDailyTasks({
       version: 2,
       appName:
@@ -200,7 +323,10 @@ export function normalizeAppState(raw: unknown): AppState | null {
       tasks: normalizedTasks,
       goals: ensurePrimaryGoalPerChild(validChildren, normalizedGoals),
       history: normalizedHistory,
-      lastResetDate: typeof obj.lastResetDate === "string" ? obj.lastResetDate : getTodayKey(),
+      rewardRules,
+      dailySnapshots,
+      lastResetDate:
+        typeof obj.lastResetDate === "string" ? obj.lastResetDate : getActiveDayKey(),
     });
   }
 
@@ -259,48 +385,143 @@ export function normalizeAppState(raw: unknown): AppState | null {
   return null;
 }
 
-export function normalizeDailyTasks(state: AppState): AppState {
-  const today = getTodayKey();
-  const isNewDay = state.lastResetDate !== today;
+export function normalizeDailyTasks(state: AppState, now = new Date()): AppState {
+  const afterSix = isAfterSixAm(now);
+  const todayKey = getLocalDateKey(now);
+  const yesterdayKey = getYesterdayDateKey(now);
+  const activeDayKey = getActiveDayKey(now);
+  const isNewDay = afterSix && state.lastResetDate !== todayKey;
 
+  // 1. Reset repeatable completed tasks when rolling into a new day (after 06:00)
   const updatedTasks = isNewDay
     ? state.tasks.map((task) => {
         if (task.frequency === "hang_ngay" && task.status === "hoan_thanh") {
+          return { ...task, status: "chua_lam" as const };
+        }
+        if (task.frequency === "cuoi_tuan" && task.status === "hoan_thanh") {
           return { ...task, status: "chua_lam" as const };
         }
         return task;
       })
     : state.tasks;
 
-  // Auto-check broken streaks on open: if > 1 day since lastStreakDate and not frozen -> reset to 0
+  // 2. Missed-day penalty & broken-streak evaluation (runs after 06:00 for yesterday)
+  const rules = normalizeRewardRules(state.rewardRules);
+  const penaltyHistory: HistoryItem[] = [];
+  const existingSnapshots = state.dailySnapshots || {};
+
   const updatedChildren = state.children.map((child) => {
-    if (child.streakDays > 0 && child.lastStreakDate && !child.isStreakFrozen) {
-      const gap = daysBetweenDateKeys(child.lastStreakDate, today);
-      if (gap > 1) {
-        return {
-          ...child,
-          streakDays: 0,
-          prevStreakDate: null,
-          prevStreakDays: undefined,
-          streakWasBrokenNotice: true,
-        };
+    let nextChild = { ...child };
+
+    if (afterSix && !nextChild.isStreakFrozen) {
+      // Check missed responsibility penalty for yesterday (only once per day, never negative)
+      const shouldCheckYesterdayPenalty =
+        rules.missedPenaltyEnabled &&
+        rules.missedPenaltyCoins > 0 &&
+        nextChild.lastPenaltyDate !== yesterdayKey &&
+        nextChild.lastStreakDate !== yesterdayKey;
+
+      if (shouldCheckYesterdayPenalty) {
+        const yestSnap = existingSnapshots[getSnapshotKey(nextChild.id, yesterdayKey)];
+        let hadYesterdayResponsibility = false;
+
+        if (yestSnap) {
+          const yestSet = new Set(yestSnap.taskIds);
+          hadYesterdayResponsibility = state.tasks.some(
+            (t) =>
+              t.childId === nextChild.id &&
+              t.type === "trach_nhiem" &&
+              !t.isHidden &&
+              yestSet.has(t.id)
+          );
+        } else if (state.lastResetDate && state.lastResetDate <= yesterdayKey) {
+          hadYesterdayResponsibility = state.tasks.some(
+            (t) =>
+              t.childId === nextChild.id &&
+              t.type === "trach_nhiem" &&
+              isTaskScheduledForDate(t, yesterdayKey)
+          );
+        }
+
+        if (hadYesterdayResponsibility) {
+          const deduct = Math.min(nextChild.balanceCoins, rules.missedPenaltyCoins);
+          nextChild = {
+            ...nextChild,
+            balanceCoins: Math.max(0, nextChild.balanceCoins - deduct),
+            lastPenaltyDate: yesterdayKey,
+          };
+          penaltyHistory.push({
+            id: createId("hist"),
+            childId: nextChild.id,
+            title: `Bỏ sót việc trách nhiệm ngày ${formatShortVietnameseDate(yesterdayKey)}`,
+            coinsDelta: -deduct,
+            type: "dieu_chinh",
+            createdAt: now.toISOString(),
+          });
+        }
+      }
+
+      // Auto-check broken streaks on open: if > 1 day since lastStreakDate and not frozen -> reset to 0
+      if (nextChild.streakDays > 0 && nextChild.lastStreakDate) {
+        const gap = daysBetweenDateKeys(nextChild.lastStreakDate, todayKey);
+        if (gap > 1) {
+          nextChild = {
+            ...nextChild,
+            streakDays: 0,
+            prevStreakDate: null,
+            prevStreakDays: undefined,
+            streakWasBrokenNotice: true,
+          };
+        }
       }
     }
-    if (isNewDay && child.lastStreakDate !== today) {
-      return {
-        ...child,
+
+    if (isNewDay && nextChild.lastStreakDate !== todayKey) {
+      nextChild = {
+        ...nextChild,
         prevStreakDate: null,
         prevStreakDays: undefined,
       };
     }
-    return child;
+
+    return nextChild;
   });
+
+  // 3. Create dailySnapshot ONCE per child for activeDayKey (created automatically after 06:00,
+  // or fallback if a brand-new install opens before 06:00 with no snapshot at all)
+  const nextSnapshots: Record<string, DailySnapshotEntry> = {};
+  for (const [k, snap] of Object.entries(existingSnapshots)) {
+    // Keep snapshots from the last 14 days only
+    if (daysBetweenDateKeys(snap.date, todayKey) <= 14) {
+      nextSnapshots[k] = snap;
+    }
+  }
+
+  for (const child of updatedChildren) {
+    const snapKey = getSnapshotKey(child.id, activeDayKey);
+    if (!nextSnapshots[snapKey]) {
+      nextSnapshots[snapKey] = {
+        childId: child.id,
+        date: activeDayKey,
+        taskIds: updatedTasks
+          .filter((t) => t.childId === child.id && isTaskScheduledForDate(t, activeDayKey))
+          .map((t) => t.id),
+        createdAt: now.toISOString(),
+      };
+    }
+  }
 
   return {
     ...state,
     children: updatedChildren,
     tasks: updatedTasks,
-    lastResetDate: today,
+    rewardRules: rules,
+    dailySnapshots: nextSnapshots,
+    history:
+      penaltyHistory.length > 0
+        ? [...penaltyHistory, ...state.history].slice(0, 200)
+        : state.history,
+    lastResetDate: afterSix ? todayKey : state.lastResetDate || activeDayKey,
   };
 }
 

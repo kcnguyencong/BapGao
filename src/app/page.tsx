@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import { APP_CONFIG } from "@/lib/appConfig";
 import { useAppStore } from "@/context/AppStoreContext";
-import { formatVnd } from "@/lib/utils";
+import { formatVnd, getDailySnapshotTasksForChild } from "@/lib/utils";
 import { ChildAvatar } from "@/components/ChildAvatar";
 import { PinModal } from "@/components/PinModal";
 import { getMascotStage, MamXuMascot } from "@/components/MamXuMascot";
@@ -317,9 +317,8 @@ export default function ChildHomePage() {
     );
   }
 
-  const childTasks = state.tasks.filter(
-    (t) => t.childId === activeChild.id && !t.isHidden
-  );
+  // Strictly use today's locked dailySnapshot (06:00 - 22:00) for child's tasks
+  const childTasks = getDailySnapshotTasksForChild(state, activeChild.id);
   const childGoals = state.goals.filter((g) => g.childId === activeChild.id);
   const primaryGoal =
     childGoals.find((g) => g.status === "active" && g.isPrimary) ||
@@ -327,12 +326,19 @@ export default function ChildHomePage() {
 
   const todoTasks = childTasks.filter((t) => t.status === "chua_lam");
   const todoCount = todoTasks.length;
-  const remainingEarnCoins = todoTasks
-    .filter((t) => t.type === "kiem_them")
-    .reduce((sum, t) => sum + t.rewardCoins, 0);
-  const totalEarnCoins = childTasks
-    .filter((t) => t.type === "kiem_them")
-    .reduce((sum, t) => sum + t.rewardCoins, 0);
+  const respTasksToday = childTasks.filter((t) => t.type === "trach_nhiem");
+  const hasRemainingResp = respTasksToday.some((t) => t.status === "chua_lam");
+  const dailyBonusCoins =
+    respTasksToday.length > 0 ? state.rewardRules.dailyBonusCoins : 0;
+  const remainingEarnCoins =
+    todoTasks
+      .filter((t) => t.type === "kiem_them")
+      .reduce((sum, t) => sum + t.rewardCoins, 0) +
+    (hasRemainingResp ? dailyBonusCoins : 0);
+  const totalEarnCoins =
+    childTasks
+      .filter((t) => t.type === "kiem_them")
+      .reduce((sum, t) => sum + t.rewardCoins, 0) + dailyBonusCoins;
 
   const progressPercent = primaryGoal
     ? Math.min(
@@ -360,6 +366,9 @@ export default function ChildHomePage() {
   const streakMilestoneGift = unclaimedRewards.find((r) =>
     r.taskTitle.startsWith("Thưởng chuỗi")
   );
+  const dailyBonusGift = unclaimedRewards.find((r) =>
+    r.taskTitle.startsWith("Thưởng xong hết việc trách nhiệm")
+  );
 
   // Speech priority: Active Celebration > Waiting Gift Prompt > Tap&Pet Phrase > Broken Streak Reminder > Default Progress
   let currentSpeech = defaultSpeech;
@@ -378,7 +387,9 @@ export default function ChildHomePage() {
   } else if (hasWaitingGift) {
     currentSpeech = streakMilestoneGift
       ? `${activeChild.name} ơi! ${streakMilestoneGift.taskTitle} Chạm mở quà nào!`
-      : `${activeChild.name} ơi! Mẹ vừa duyệt ${unclaimedCount} việc rồi, chạm mở quà nào!`;
+      : dailyBonusGift
+        ? `${activeChild.name} giỏi quá! Xong hết việc trách nhiệm rồi, chạm mở quà nào!`
+        : `${activeChild.name} ơi! Mẹ vừa duyệt ${unclaimedCount} việc rồi, chạm mở quà nào!`;
   } else if (activeChild.streakWasBrokenNotice && activeChild.streakDays === 0) {
     currentSpeech = "Cùng bắt đầu lại chuỗi mới nhé!";
   }

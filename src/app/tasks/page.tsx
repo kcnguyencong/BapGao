@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { useAppStore } from "@/context/AppStoreContext";
 import { TaskItem } from "@/lib/types";
+import { getDailySnapshotTasksForChild } from "@/lib/utils";
 import { getMascotStage, MamXuMascot } from "@/components/MamXuMascot";
 import { TaskCard } from "@/components/TaskCard";
 
@@ -61,8 +62,13 @@ export default function ChildTasksPage() {
       setRecentSubmittedId(taskId);
 
       if (res.milestoneReward) {
+        const bonusTotal = (res.dailyBonusCoins || 0) + res.milestoneReward.coins;
         setToastMessage(
-          `Tuyệt vời! Đạt chuỗi ${res.milestoneReward.days} ngày — về khu vườn mở quà +${res.milestoneReward.coins} xu nhé!`
+          `Tuyệt vời! Đạt chuỗi ${res.milestoneReward.days} ngày — về khu vườn mở quà +${bonusTotal} xu nhé!`
+        );
+      } else if (res.dailyBonusCoins && res.dailyBonusCoins > 0) {
+        setToastMessage(
+          `Giỏi quá ${activeChild.name} ơi! Xong hết việc trách nhiệm (chuỗi ${res.newStreakDays} ngày) — về khu vườn mở quà +${res.dailyBonusCoins} xu nhé!`
         );
       } else if (res.streakIncremented) {
         setToastMessage(
@@ -94,9 +100,8 @@ export default function ChildTasksPage() {
     );
   }
 
-  const childTasks = state.tasks.filter(
-    (t) => t.childId === activeChild.id && !t.isHidden
-  );
+  // Strictly display today's locked dailySnapshot (06:00 - 22:00)
+  const childTasks = getDailySnapshotTasksForChild(state, activeChild.id);
   const childGoals = state.goals.filter((g) => g.childId === activeChild.id);
   const primaryGoal =
     childGoals.find((g) => g.status === "active" && g.isPrimary) ||
@@ -115,9 +120,12 @@ export default function ChildTasksPage() {
   ).length;
   const remainingTodoCount = Math.max(0, totalCount - doneOrSubmittedCount);
   const waitingCount = childTasks.filter((t) => t.status === "cho_duyet").length;
-  const totalDailyEarnCoins = childTasks
-    .filter((t) => t.type === "kiem_them")
-    .reduce((sum, t) => sum + t.rewardCoins, 0);
+  const dailyBonusCoins =
+    responsibilityTasks.length > 0 ? state.rewardRules.dailyBonusCoins : 0;
+  const totalDailyEarnCoins =
+    childTasks
+      .filter((t) => t.type === "kiem_them")
+      .reduce((sum, t) => sum + t.rewardCoins, 0) + dailyBonusCoins;
 
   const progressPct =
     totalCount > 0 ? Math.round((doneOrSubmittedCount / totalCount) * 100) : 0;
@@ -403,7 +411,11 @@ export default function ChildTasksPage() {
             </h2>
             <span className="inline-flex items-center gap-1 rounded-full bg-[#FFF1E6] px-2.5 py-0.5 text-xs font-medium text-[#EA580C]">
               <Flame className="h-3 w-3" />
-              <span>Giữ chuỗi ngày</span>
+              <span>
+                {dailyBonusCoins > 0
+                  ? `Giữ chuỗi & +${dailyBonusCoins} xu`
+                  : "Giữ chuỗi ngày"}
+              </span>
             </span>
           </div>
 
