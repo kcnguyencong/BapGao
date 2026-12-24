@@ -23,6 +23,7 @@ interface CloudSyncCardProps {
 export function CloudSyncCard({ onNotice }: CloudSyncCardProps) {
   const {
     isCloudConfigured,
+    cloudProviderLabel,
     familyCode,
     syncStatus,
     syncError,
@@ -139,9 +140,15 @@ export function CloudSyncCard({ onNotice }: CloudSyncCardProps) {
           cls: "bg-red-50 text-red-700",
           dot: "bg-red-500",
         };
+      case "checking":
+        return {
+          text: "Đang kiểm tra",
+          cls: "bg-[#F1F6EB] text-[#64748B]",
+          dot: "bg-[#94A3B8] animate-pulse",
+        };
       case "not_configured":
         return {
-          text: "Chưa cấu hình",
+          text: "Chưa nối DB",
           cls: "bg-amber-50 text-amber-800",
           dot: "bg-amber-500",
         };
@@ -189,38 +196,35 @@ export function CloudSyncCard({ onNotice }: CloudSyncCardProps) {
         </span>
       </div>
 
-      {/* Case 1: Supabase env vars not configured yet */}
-      {!isCloudConfigured && (
+      {/* Case 1: Checking or Vercel DB not connected yet */}
+      {syncStatus === "checking" && (
+        <div className="mt-3.5 flex items-center gap-2 rounded-2xl border border-[#E5ECE0] bg-[#FAFDF8] p-3.5 text-xs text-[#64748B]">
+          <Loader2 className="h-4 w-4 animate-spin text-[#46B11D]" />
+          <span>Đang kiểm tra kết nối Vercel Storage...</span>
+        </div>
+      )}
+
+      {!isCloudConfigured && syncStatus !== "checking" && (
         <div className="mt-3.5 rounded-2xl border border-[#E5ECE0] bg-[#FAFDF8] p-3.5 text-xs text-[#4D6345]">
           <p className="font-semibold text-[#1E3D13]">
-            Cần kết nối Supabase để bật đồng bộ đám mây
+            Nối database miễn phí ngay trên Vercel (3 bước gọn):
           </p>
           <ol className="mt-2 list-decimal space-y-1.5 pl-4 leading-relaxed">
             <li>
-              Tạo project miễn phí tại{" "}
-              <span className="font-semibold text-[#1E3D13]">supabase.com</span> và chạy
-              SQL trong file{" "}
-              <code className="rounded bg-[#EBF2E5] px-1 py-0.5 text-[11px] text-[#1E3D13]">
-                supabase/schema.sql
-              </code>
-              .
+              Mở project trên <span className="font-semibold text-[#1E3D13]">Vercel</span>{" "}
+              → tab <span className="font-semibold text-[#1E3D13]">Storage</span> →{" "}
+              <span className="font-semibold text-[#1E3D13]">Create Database</span>.
             </li>
             <li>
-              Thêm 2 biến{" "}
-              <code className="rounded bg-[#EBF2E5] px-1 py-0.5 text-[11px] text-[#1E3D13]">
-                NEXT_PUBLIC_SUPABASE_URL
-              </code>{" "}
-              và{" "}
-              <code className="rounded bg-[#EBF2E5] px-1 py-0.5 text-[11px] text-[#1E3D13]">
-                NEXT_PUBLIC_SUPABASE_ANON_KEY
-              </code>{" "}
-              vào Vercel (hoặc{" "}
-              <code className="rounded bg-[#EBF2E5] px-1 py-0.5 text-[11px] text-[#1E3D13]">
-                .env.local
-              </code>
-              ).
+              Chọn <span className="font-semibold text-[#1E3D13]">Upstash Redis</span>{" "}
+              hoặc <span className="font-semibold text-[#1E3D13]">Neon (Postgres)</span>{" "}
+              rồi bấm <span className="font-semibold text-[#1E3D13]">Connect</span> vào
+              project này.
             </li>
-            <li>Mở lại trang này để tạo Mã gia đình và gửi link sang máy khác.</li>
+            <li>
+              Bấm <span className="font-semibold text-[#1E3D13]">Redeploy</span> trên
+              Vercel — app tự tạo bảng, không cần chạy SQL hay copy key thủ công!
+            </li>
           </ol>
         </div>
       )}
@@ -329,7 +333,7 @@ export function CloudSyncCard({ onNotice }: CloudSyncCardProps) {
 
             {lastSyncedAt && (
               <p className="mt-1.5 text-[11px] font-normal text-[#64748B]">
-                Cập nhật gần nhất: {formatHistoryDate(lastSyncedAt)}
+                Cập nhật gần nhất: {formatHistoryDate(lastSyncedAt)} ({cloudProviderLabel})
               </p>
             )}
           </div>

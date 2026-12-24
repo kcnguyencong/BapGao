@@ -1,4 +1,4 @@
-const CACHE_NAME = "mam-xu-v3";
+const CACHE_NAME = "mam-xu-v4";
 const PRECACHE_URLS = [
   "/manifest.json",
   "/icons/icon.svg",
@@ -30,6 +30,8 @@ self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
+  // Never intercept or cache API sync requests
+  if (url.pathname.startsWith("/api/")) return;
 
   // Always network-first for page navigations & Next.js chunks so updates show immediately
   if (event.request.mode === "navigate" || url.pathname.startsWith("/_next/")) {

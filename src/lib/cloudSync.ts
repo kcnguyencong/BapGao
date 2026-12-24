@@ -1,11 +1,9 @@
 import { APP_CONFIG } from "./appConfig";
 import { normalizeAppState } from "./storage";
-import { getSupabaseClient } from "./supabase";
 import { AppState } from "./types";
 
-export const FAMILIES_TABLE = "mam_xu_families";
-
 export type SyncStatus =
+  | "checking"
   | "not_configured"
   | "local_only"
   | "connecting"
@@ -13,6 +11,12 @@ export type SyncStatus =
   | "syncing"
   | "offline"
   | "error";
+
+export interface CloudProviderStatus {
+  configured: boolean;
+  provider: "vercel_kv" | "vercel_postgres" | null;
+  label: string;
+}
 
 export interface CloudFamilyRow {
   code: string;
@@ -152,99 +156,150 @@ export function saveLastSyncedAt(iso: string | null): void {
   }
 }
 
-function mapSupabaseError(err: { code?: string; message?: string } | null | undefined): string {
-  if (!err) return "Không thể kết nối máy chủ đồng bộ.";
-  const code = err.code || "";
-  const msg = err.message || "";
-  if (code === "42P01" || code === "PGRST205" || msg.includes("mam_xu_families")) {
-    return "Chưa tạo bảng dữ liệu trên Supabase. Hãy chạy file supabase/schema.sql trong SQL Editor.";
+export async function checkCloudSyncStatus(): Promise<CloudProviderStatus> {
+  try {
+    const res = await fetch("/api/sync/status", {
+      method: "GET",
+      cache: "no-store",
+    });
+    if (!res.ok) {
+      return { configured: false, provider: null, label: "Chưa kết nối" };
+    }
+    const json = (await res.json()) as Partial<CloudProviderStatus>;
+    return {
+      configured: Boolean(json.configured),
+      provider: json.provider ?? null,
+      label: typeof json.label === "string" ? json.label : "Vercel Storage",
+    };
+  } catch {
+    return { configured: false, provider: null, label: "Chưa kết nối" };
   }
-  if (code === "23505") {
-    return "Mã gia đình này đã tồn tại.";
-  }
-  if (msg.toLowerCase().includes("fetch") || msg.toLowerCase().includes("network")) {
-    return "Không có kết nối mạng. Dữ liệu vẫn được lưu an toàn trên máy.";
-  }
-  return `Lỗi đồng bộ: ${msg || code || "Không xác định"}`;
 }
 
 export async function fetchFamilyRow(
-  code: string
-): Promise<{ data: CloudFamilyRow | null; error?: string }> {
-  const supabase = getSupabaseClient();
-  if (!supabase) {
-    return { data: null, error: "Chưa cấu hình máy chủ Supabase." };
-  }
+  code: string,
+  since?: string | null
+): Promise<{
+  data: CloudFamilyRow | null;
+  unchanged?: boolean;
+  notFound?: boolean;
+  notConfigured?: boolean;
+  error?: string;
+}> {
+  try {
+    const params = new URLSearchParams({ code });
+    if (since) params.set("since", since);
 
-  const { data, error } = await supabase
-    .from(FAMILIES_TABLE)
-    .select("code, state, updated_by, updated_at")
-    .eq("code", code)
-    .maybeSingle();
+    const res = await fetch(`/api/sync/family?${params.toString()}`, {
+      method: "GET",
+      cache: "no-store",
+    });
 
-  if (error) {
-    return { data: null, error: mapSupabaseError(error) };
-  }
-  if (!data) {
-    return { data: null };
-  }
+    const json = (await res.json().catch(() => ({}))) as {
+      found?: boolean;
+      unchanged?: boolean;
+      notConfigured?: boolean;
+      data?: CloudFamilyRow;
+      error?: string;
+    };
 
-  const normalized = normalizeAppState(data.state);
-  if (!normalized) {
-    return { data: null, error: "Dữ liệu trên máy chủ không hợp lệ." };
-  }
+    if (res.status === 503 || json.notConfigured) {
+      return {
+        data: null,
+        notConfigured: true,
+        error: json.error || "Chưa kết nối database trên Vercel Storage.",
+      };
+    }
 
-  return {
-    data: {
-      code: data.code,
-      state: normalized,
-      updated_by: data.updated_by ?? null,
-      updated_at: data.updated_at,
-    },
-  };
+    if (res.status === 404 || json.found === false) {
+      return { data: null, notFound: true };
+    }
+
+    if (!res.ok) {
+      return { data: null, error: json.error || "Không thể tải dữ liệu đồng bộ." };
+    }
+
+    if (json.unchanged) {
+      return { data: null, unchanged: true };
+    }
+
+    if (!json.data?.state) {
+      return { data: null, error: "Dữ liệu trên máy chủ không hợp lệ." };
+    }
+
+    const normalized = normalizeAppState(json.data.state);
+    if (!normalized) {
+      return { data: null, error: "Dữ liệu trên máy chủ không đúng định dạng." };
+    }
+
+    return {
+      data: {
+        code: json.data.code || code,
+        state: normalized,
+        updated_by: json.data.updated_by ?? null,
+        updated_at: json.data.updated_at || new Date().toISOString(),
+      },
+      unchanged: false,
+    };
+  } catch {
+    return {
+      data: null,
+      error: "Không có kết nối mạng. Dữ liệu vẫn được lưu an toàn trên máy.",
+    };
+  }
 }
 
 export async function createFamilyRow(
   code: string,
   state: AppState,
   clientId: string
-): Promise<{ data: CloudFamilyRow | null; alreadyExists?: boolean; error?: string }> {
-  const supabase = getSupabaseClient();
-  if (!supabase) {
-    return { data: null, error: "Chưa cấu hình máy chủ Supabase." };
-  }
+): Promise<{
+  data: CloudFamilyRow | null;
+  alreadyExists?: boolean;
+  error?: string;
+}> {
+  try {
+    const res = await fetch("/api/sync/family", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code, state, clientId }),
+      cache: "no-store",
+    });
 
-  const nowIso = new Date().toISOString();
-  const { data, error } = await supabase
-    .from(FAMILIES_TABLE)
-    .insert({
-      code,
-      state,
-      updated_by: clientId,
-      updated_at: nowIso,
-    })
-    .select("code, state, updated_by, updated_at")
-    .single();
+    const json = (await res.json().catch(() => ({}))) as {
+      alreadyExists?: boolean;
+      data?: CloudFamilyRow;
+      error?: string;
+    };
 
-  if (error) {
-    if (error.code === "23505") {
+    if (res.status === 409 || json.alreadyExists) {
       return {
         data: null,
         alreadyExists: true,
-        error: `Mã "${code}" đã có người dùng. Hãy chọn mã khác hoặc bấm "Kết nối mã có sẵn".`,
+        error:
+          json.error ||
+          `Mã "${code}" đã có người dùng. Hãy chọn mã khác hoặc bấm "Kết nối".`,
       };
     }
-    return { data: null, error: mapSupabaseError(error) };
-  }
 
-  return {
-    data: {
-      code: data.code,
-      state: normalizeAppState(data.state) || state,
-      updated_by: data.updated_by ?? clientId,
-      updated_at: data.updated_at || nowIso,
-    },
-  };
+    if (!res.ok || !json.data) {
+      return { data: null, error: json.error || "Không thể tạo mã gia đình." };
+    }
+
+    return {
+      data: {
+        code: json.data.code || code,
+        state: normalizeAppState(json.data.state) || state,
+        updated_by: json.data.updated_by ?? clientId,
+        updated_at: json.data.updated_at || new Date().toISOString(),
+      },
+    };
+  } catch {
+    return {
+      data: null,
+      error: "Không thể kết nối máy chủ. Kiểm tra lại mạng giúp bố mẹ nhé.",
+    };
+  }
 }
 
 export async function pushFamilyState(
@@ -252,78 +307,35 @@ export async function pushFamilyState(
   state: AppState,
   clientId: string
 ): Promise<{ updatedAt: string | null; error?: string }> {
-  const supabase = getSupabaseClient();
-  if (!supabase) {
-    return { updatedAt: null, error: "Chưa cấu hình máy chủ Supabase." };
-  }
-
-  const nowIso = new Date().toISOString();
-  const { data, error } = await supabase
-    .from(FAMILIES_TABLE)
-    .upsert(
-      {
-        code,
-        state,
-        updated_by: clientId,
-        updated_at: nowIso,
-      },
-      { onConflict: "code" }
-    )
-    .select("updated_at")
-    .single();
-
-  if (error) {
-    return { updatedAt: null, error: mapSupabaseError(error) };
-  }
-
-  return { updatedAt: data?.updated_at || nowIso };
-}
-
-export function subscribeFamilyChanges(
-  code: string,
-  onRemoteUpdate: (row: CloudFamilyRow) => void,
-  onChannelStatus?: (status: string) => void
-): () => void {
-  const supabase = getSupabaseClient();
-  if (!supabase) return () => {};
-
-  const channel = supabase
-    .channel(`mam_xu_family_${code}_${Math.random().toString(36).slice(2, 7)}`)
-    .on(
-      "postgres_changes",
-      {
-        event: "*",
-        schema: "public",
-        table: FAMILIES_TABLE,
-        filter: `code=eq.${code}`,
-      },
-      (payload) => {
-        const record = payload.new as
-          | {
-              code?: string;
-              state?: unknown;
-              updated_by?: string | null;
-              updated_at?: string;
-            }
-          | undefined;
-        if (!record || !record.state) return;
-        const normalized = normalizeAppState(record.state);
-        if (!normalized) return;
-        onRemoteUpdate({
-          code: record.code || code,
-          state: normalized,
-          updated_by: record.updated_by ?? null,
-          updated_at: record.updated_at || new Date().toISOString(),
-        });
-      }
-    )
-    .subscribe((status) => {
-      onChannelStatus?.(status);
+  try {
+    const res = await fetch("/api/sync/family", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code, state, clientId }),
+      cache: "no-store",
     });
 
-  return () => {
-    void supabase.removeChannel(channel);
-  };
+    const json = (await res.json().catch(() => ({}))) as {
+      data?: { updated_at?: string };
+      error?: string;
+    };
+
+    if (!res.ok) {
+      return {
+        updatedAt: null,
+        error: json.error || "Không thể đẩy dữ liệu lên Vercel Storage.",
+      };
+    }
+
+    return {
+      updatedAt: json.data?.updated_at || new Date().toISOString(),
+    };
+  } catch {
+    return {
+      updatedAt: null,
+      error: "Không có kết nối mạng. Dữ liệu vẫn được lưu tạm trên máy.",
+    };
+  }
 }
 
 export function buildFamilyInviteUrl(code: string): string {

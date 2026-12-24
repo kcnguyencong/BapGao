@@ -10,6 +10,7 @@ import React, {
 } from "react";
 import { APP_CONFIG } from "@/lib/appConfig";
 import {
+  checkCloudSyncStatus,
   CloudFamilyRow,
   createFamilyRow,
   fetchFamilyRow,
@@ -22,13 +23,11 @@ import {
   saveFamilyCode,
   saveLastSyncedAt,
   savePendingSyncFlag,
-  subscribeFamilyChanges,
   SyncStatus,
   validateFamilyCode,
 } from "@/lib/cloudSync";
 import { createSeedState, getTodayKey } from "@/lib/seedData";
 import { loadStateFromStorage, normalizeAppState, saveStateToStorage } from "@/lib/storage";
-import { isCloudSyncConfigured } from "@/lib/supabase";
 import {
   AppState,
   AvatarId,
@@ -127,8 +126,9 @@ interface AppStoreContextValue {
   exportStateJson: () => string;
   importStateJson: (jsonText: string) => { ok: boolean; error?: string };
   resetToSeedData: () => void;
-  // Cloud Sync (Multi-device via Supabase Realtime)
+  // Cloud Sync (Multi-device via Vercel Storage API)
   isCloudConfigured: boolean;
+  cloudProviderLabel: string;
   familyCode: string | null;
   syncStatus: SyncStatus;
   syncError: string | null;
@@ -169,15 +169,14 @@ function enforceSinglePrimary(goals: GoalItem[], childId: string, preferredGoalI
 }
 
 export function AppStoreProvider({ children }: { children: React.ReactNode }) {
-  const isCloudConfigured = isCloudSyncConfigured();
   const [state, setState] = useState<AppState>(() => createSeedState());
   const [isHydrated, setIsHydrated] = useState(false);
 
-  // Cloud sync state
+  // Cloud sync state (detected dynamically from /api/sync/status)
+  const [isCloudConfigured, setIsCloudConfigured] = useState(false);
+  const [cloudProviderLabel, setCloudProviderLabel] = useState("Vercel Storage");
   const [familyCode, setFamilyCode] = useState<string | null>(null);
-  const [syncStatus, setSyncStatus] = useState<SyncStatus>(
-    isCloudConfigured ? "local_only" : "not_configured"
-  );
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>("checking");
   const [syncError, setSyncError] = useState<string | null>(null);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [cloudBanner, setCloudBanner] = useState<string | null>(null);
@@ -186,9 +185,9 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
   const stateRef = useRef<AppState>(state);
   const clientIdRef = useRef<string>("");
   const lastAppliedRemoteAtRef = useRef<string | null>(null);
-  const isRealtimeSubscribedRef = useRef<boolean>(false);
   const pushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const skipNextAutoSyncRef = useRef<boolean>(false);
+  const isFetchingRef = useRef<boolean>(false);
 
   useEffect(() => {
     stateRef.current = state;
@@ -235,8 +234,9 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
-  // Hydrate from localStorage + handle ?family=CODE invite link
+  // Hydrate from localStorage + detect Vercel Storage + handle ?family=CODE invite link
   useEffect(() => {
+    let cancelled = false;
     clientIdRef.current = getOrCreateClientId();
     const loaded = loadStateFromStorage();
     setState(loaded);
@@ -272,20 +272,28 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
 
     setIsHydrated(true);
 
-    if (!isCloudConfigured) {
-      if (inviteCode) {
-        setCloudBanner(
-          "Máy chủ đồng bộ (Supabase) chưa được cấu hình nên chưa thể kết nối mã gia đình."
-        );
-      }
-      return;
-    }
+    void (async () => {
+      const providerInfo = await checkCloudSyncStatus();
+      if (cancelled) return;
 
-    if (inviteCode) {
-      const targetCode = inviteCode;
-      setSyncStatus("connecting");
-      void (async () => {
+      setIsCloudConfigured(providerInfo.configured);
+      setCloudProviderLabel(providerInfo.label);
+
+      if (!providerInfo.configured) {
+        setSyncStatus("not_configured");
+        if (inviteCode) {
+          setCloudBanner(
+            "Chưa kết nối database trên Vercel Storage nên chưa thể đồng bộ mã gia đình."
+          );
+        }
+        return;
+      }
+
+      if (inviteCode) {
+        const targetCode = inviteCode;
+        setSyncStatus("connecting");
         const res = await fetchFamilyRow(targetCode);
+        if (cancelled) return;
         if (res.error) {
           setSyncStatus("error");
           setSyncError(res.error);
@@ -295,7 +303,9 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
         }
         if (!res.data) {
           setSyncStatus(savedCode ? "synced" : "local_only");
-          setCloudBanner(`Không tìm thấy mã gia đình "${targetCode}". Kiểm tra lại mã nhé!`);
+          setCloudBanner(
+            `Không tìm thấy mã gia đình "${targetCode}". Kiểm tra lại mã nhé!`
+          );
           if (savedCode) setFamilyCode(savedCode);
           return;
         }
@@ -304,11 +314,17 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
         applyRemoteRow(res.data, false);
         setFamilyCode(targetCode);
         setCloudBanner(`Đã kết nối đồng bộ gia đình ${targetCode}!`);
-      })();
-    } else if (savedCode) {
-      setFamilyCode(savedCode);
-    }
-  }, [isCloudConfigured, applyRemoteRow]);
+      } else if (savedCode) {
+        setFamilyCode(savedCode);
+      } else {
+        setSyncStatus("local_only");
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [applyRemoteRow]);
 
   useEffect(() => {
     if (!isHydrated) return;
@@ -362,88 +378,91 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     };
   }, [localEditTick, familyCode, isHydrated, isCloudConfigured]);
 
-  // Realtime subscription + initial pull + focus/visibility/online re-sync
+  // Live polling (every 4s while visible using lightweight timestamp delta) + focus/visibility/online re-sync
   useEffect(() => {
     if (!isHydrated || !isCloudConfigured || !familyCode) return;
 
     let cancelled = false;
     const activeCode = familyCode;
 
-    const performPullOrFlush = async (showConnecting = false) => {
-      if (cancelled) return;
+    const performPullOrFlush = async (showConnecting = false, useDelta = false) => {
+      if (cancelled || isFetchingRef.current) return;
       if (typeof navigator !== "undefined" && !navigator.onLine) {
         setSyncStatus("offline");
         return;
       }
 
-      if (showConnecting) {
-        setSyncStatus("connecting");
-      }
+      isFetchingRef.current = true;
+      try {
+        if (showConnecting) {
+          setSyncStatus("connecting");
+        }
 
-      // If this device had offline edits queued, push them first
-      if (loadPendingSyncFlag()) {
-        const pushRes = await pushFamilyState(activeCode, stateRef.current, clientIdRef.current);
+        // If this device had offline edits queued, push them first
+        if (loadPendingSyncFlag()) {
+          const pushRes = await pushFamilyState(activeCode, stateRef.current, clientIdRef.current);
+          if (cancelled) return;
+          if (!pushRes.error && pushRes.updatedAt) {
+            lastAppliedRemoteAtRef.current = pushRes.updatedAt;
+            savePendingSyncFlag(false);
+            saveLastSyncedAt(pushRes.updatedAt);
+            setLastSyncedAt(pushRes.updatedAt);
+            setSyncStatus("synced");
+            setSyncError(null);
+            return;
+          }
+        }
+
+        const since = useDelta ? lastAppliedRemoteAtRef.current : null;
+        const fetchRes = await fetchFamilyRow(activeCode, since);
         if (cancelled) return;
-        if (!pushRes.error && pushRes.updatedAt) {
-          lastAppliedRemoteAtRef.current = pushRes.updatedAt;
-          savePendingSyncFlag(false);
-          saveLastSyncedAt(pushRes.updatedAt);
-          setLastSyncedAt(pushRes.updatedAt);
+
+        if (fetchRes.error) {
+          const offline = typeof navigator !== "undefined" && !navigator.onLine;
+          setSyncStatus(offline ? "offline" : "error");
+          setSyncError(offline ? null : fetchRes.error);
+          return;
+        }
+
+        if (fetchRes.unchanged) {
           setSyncStatus("synced");
           setSyncError(null);
           return;
         }
-      }
 
-      const fetchRes = await fetchFamilyRow(activeCode);
-      if (cancelled) return;
-      if (fetchRes.error) {
-        const offline = typeof navigator !== "undefined" && !navigator.onLine;
-        setSyncStatus(offline ? "offline" : "error");
-        setSyncError(offline ? null : fetchRes.error);
-        return;
-      }
-
-      if (fetchRes.data) {
-        applyRemoteRow(fetchRes.data, false);
-      } else {
-        // Row does not exist on server yet — push current local snapshot
-        const pushRes = await pushFamilyState(activeCode, stateRef.current, clientIdRef.current);
-        if (cancelled) return;
-        if (!pushRes.error && pushRes.updatedAt) {
-          lastAppliedRemoteAtRef.current = pushRes.updatedAt;
-          savePendingSyncFlag(false);
-          saveLastSyncedAt(pushRes.updatedAt);
-          setLastSyncedAt(pushRes.updatedAt);
-          setSyncStatus("synced");
-          setSyncError(null);
+        if (fetchRes.data) {
+          applyRemoteRow(fetchRes.data, false);
+        } else if (fetchRes.notFound) {
+          // Row does not exist on server yet — push current local snapshot
+          const pushRes = await pushFamilyState(activeCode, stateRef.current, clientIdRef.current);
+          if (cancelled) return;
+          if (!pushRes.error && pushRes.updatedAt) {
+            lastAppliedRemoteAtRef.current = pushRes.updatedAt;
+            savePendingSyncFlag(false);
+            saveLastSyncedAt(pushRes.updatedAt);
+            setLastSyncedAt(pushRes.updatedAt);
+            setSyncStatus("synced");
+            setSyncError(null);
+          }
         }
+      } finally {
+        isFetchingRef.current = false;
       }
     };
 
     if (skipNextAutoSyncRef.current) {
       skipNextAutoSyncRef.current = false;
     } else {
-      void performPullOrFlush(true);
+      void performPullOrFlush(true, false);
     }
-
-    const unsubscribe = subscribeFamilyChanges(
-      activeCode,
-      (row) => {
-        if (!cancelled) applyRemoteRow(row, true);
-      },
-      (status) => {
-        isRealtimeSubscribedRef.current = status === "SUBSCRIBED";
-      }
-    );
 
     const handleResume = () => {
       if (document.visibilityState === "visible") {
-        void performPullOrFlush(false);
+        void performPullOrFlush(false, true);
       }
     };
     const handleOnline = () => {
-      void performPullOrFlush(false);
+      void performPullOrFlush(false, true);
     };
     const handleOffline = () => {
       setSyncStatus("offline");
@@ -454,26 +473,20 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     window.addEventListener("offline", handleOffline);
     document.addEventListener("visibilitychange", handleResume);
 
-    // Lightweight fallback poll if WebSocket realtime isn't subscribed (e.g. strict mobile networks)
-    const fallbackTimer = setInterval(() => {
-      if (
-        !isRealtimeSubscribedRef.current &&
-        document.visibilityState === "visible" &&
-        navigator.onLine
-      ) {
-        void performPullOrFlush(false);
+    // Lightweight 4-second delta poll while visible (returns ~35 bytes when unchanged)
+    const pollTimer = setInterval(() => {
+      if (document.visibilityState === "visible" && navigator.onLine) {
+        void performPullOrFlush(false, true);
       }
-    }, 25000);
+    }, 4000);
 
     return () => {
       cancelled = true;
-      isRealtimeSubscribedRef.current = false;
-      unsubscribe();
       window.removeEventListener("focus", handleOnline);
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
       document.removeEventListener("visibilitychange", handleResume);
-      clearInterval(fallbackTimer);
+      clearInterval(pollTimer);
     };
   }, [familyCode, isHydrated, isCloudConfigured, applyRemoteRow]);
 
@@ -486,7 +499,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
       if (!isCloudConfigured) {
         return {
           ok: false,
-          error: "Chưa cấu hình máy chủ Supabase trong biến môi trường.",
+          error: "Chưa kết nối database trên Vercel Storage.",
         };
       }
 
@@ -538,7 +551,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
       if (!isCloudConfigured) {
         return {
           ok: false,
-          error: "Chưa cấu hình máy chủ Supabase trong biến môi trường.",
+          error: "Chưa kết nối database trên Vercel Storage.",
         };
       }
 
@@ -1532,6 +1545,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
         importStateJson,
         resetToSeedData,
         isCloudConfigured,
+        cloudProviderLabel,
         familyCode,
         syncStatus,
         syncError,
