@@ -17,7 +17,11 @@ import {
 } from "lucide-react";
 import { APP_CONFIG } from "@/lib/appConfig";
 import { useAppStore } from "@/context/AppStoreContext";
-import { formatVnd, getDailySnapshotTasksForChild } from "@/lib/utils";
+import {
+  formatVnd,
+  getDailySnapshotTasksForChild,
+  getUpcomingTasksForChild,
+} from "@/lib/utils";
 import { ChildAvatar } from "@/components/ChildAvatar";
 import { PinModal } from "@/components/PinModal";
 import { getMascotStage, MamXuMascot } from "@/components/MamXuMascot";
@@ -319,6 +323,8 @@ export default function ChildHomePage() {
 
   // Strictly use today's locked dailySnapshot (06:00 - 22:00) for child's tasks
   const childTasks = getDailySnapshotTasksForChild(state, activeChild.id);
+  const upcomingTasks = getUpcomingTasksForChild(state, activeChild.id);
+  const upcomingCount = upcomingTasks.length;
   const childGoals = state.goals.filter((g) => g.childId === activeChild.id);
   const primaryGoal =
     childGoals.find((g) => g.status === "active" && g.isPrimary) ||
@@ -896,6 +902,11 @@ export default function ChildHomePage() {
                     : `Còn ${todoCount} việc trách nhiệm hôm nay`}
                 </span>
               </div>
+            ) : childTasks.length === 0 && upcomingCount > 0 ? (
+              <div className="relative z-10 mt-1 inline-flex items-center gap-1.5 rounded-full border border-sky-200/90 bg-sky-50/95 px-3.5 py-1 text-[13px] font-medium leading-snug tabular-nums text-[#0369A1] shadow-2xs">
+                <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#0284C7]" />
+                <span>Sáng mai 06:00 mở {upcomingCount} nhiệm vụ mới!</span>
+              </div>
             ) : (
               <div className="relative z-10 mt-1 inline-flex items-center gap-1.5 rounded-full border border-[#BFE2A8] bg-[#EBF7E3]/95 px-3.5 py-1 text-[13px] font-medium leading-snug tabular-nums text-[#2F7D12] shadow-2xs">
                 <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#46B11D]" />
@@ -982,7 +993,11 @@ export default function ChildHomePage() {
               href="/tasks"
               className="animate-cta-pulse relative flex min-h-[54px] w-full items-center justify-center gap-2.5 rounded-2xl bg-[#46B11D] px-5 text-[17px] font-bold text-white transition-transform hover:bg-[#3DA118] active:translate-y-[2px] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#46B11D] focus-visible:ring-offset-2"
             >
-              <span>Thực hiện nhiệm vụ</span>
+              <span>
+                {childTasks.length === 0 && upcomingCount > 0
+                  ? "Xem nhiệm vụ ngày mai"
+                  : "Thực hiện nhiệm vụ"}
+              </span>
               {todoCount > 0 && (
                 <span className="animate-badge-hop relative inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-[#F59E0B] px-1.5 text-[13px] font-bold tabular-nums text-white shadow-xs ring-2 ring-white/45">
                   {todoCount}

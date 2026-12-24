@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { Check, Clock, Coins, Flame, RotateCcw } from "lucide-react";
+import { Check, Clock, Coins, Flame, Lock, RotateCcw } from "lucide-react";
 import { TaskItem, TaskType } from "@/lib/types";
 import { formatFrequencyLabel } from "@/lib/utils";
 
@@ -9,6 +9,8 @@ interface TaskCardProps {
   task: TaskItem;
   justSubmitted?: boolean;
   isBursting?: boolean;
+  isUpcoming?: boolean;
+  upcomingLabel?: string;
   onMarkDone: (taskId: string) => void;
   onUndoWaiting: (taskId: string) => void;
 }
@@ -62,12 +64,14 @@ export function TaskCard({
   task,
   justSubmitted = false,
   isBursting = false,
+  isUpcoming = false,
+  upcomingLabel = "06:00 mai",
   onMarkDone,
   onUndoWaiting,
 }: TaskCardProps) {
   const isEarnTask = task.type === "kiem_them";
-  const isWaiting = task.status === "cho_duyet";
-  const isCompleted = task.status === "hoan_thanh";
+  const isWaiting = !isUpcoming && task.status === "cho_duyet";
+  const isCompleted = !isUpcoming && task.status === "hoan_thanh";
   const visual = getTaskVisual(task.title, task.type);
 
   return (
@@ -75,11 +79,13 @@ export function TaskCard({
       className={`rounded-3xl border px-3.5 py-3 transition-all duration-200 ${
         justSubmitted ? "animate-celebrate-pop" : ""
       } ${
-        isCompleted
-          ? "border-[#CDE6BE] bg-[#F1F9EC]/85"
-          : isWaiting
-            ? "border-[#F5DF9E] bg-[#FFFDF4]"
-            : "border-[#E5ECE0] bg-white shadow-sm"
+        isUpcoming
+          ? "border-dashed border-[#C7DEC0] bg-white/80"
+          : isCompleted
+            ? "border-[#CDE6BE] bg-[#F1F9EC]/85"
+            : isWaiting
+              ? "border-[#F5DF9E] bg-[#FFFDF4]"
+              : "border-[#E5ECE0] bg-white shadow-sm"
       }`}
     >
       <div className="flex items-center justify-between gap-3">
@@ -88,7 +94,11 @@ export function TaskCard({
           <div
             aria-hidden="true"
             className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border text-2xl leading-none transition-opacity ${
-              isCompleted ? "border-[#CDE6BE] bg-[#EBF7E3] opacity-80" : visual.bgClass
+              isUpcoming
+                ? `${visual.bgClass} opacity-85`
+                : isCompleted
+                  ? "border-[#CDE6BE] bg-[#EBF7E3] opacity-80"
+                  : visual.bgClass
             }`}
           >
             <span>{visual.emoji}</span>
@@ -97,11 +107,13 @@ export function TaskCard({
           <div className="min-w-0 flex-1">
             <h3
               className={`text-base font-semibold leading-snug text-pretty ${
-                isCompleted || isWaiting
-                  ? isCompleted
-                    ? "text-[#64748B] line-through decoration-[#46B11D]/60"
-                    : "text-[#475569]"
-                  : "text-[#1E3D13]"
+                isUpcoming
+                  ? "text-[#355129]"
+                  : isCompleted || isWaiting
+                    ? isCompleted
+                      ? "text-[#64748B] line-through decoration-[#46B11D]/60"
+                      : "text-[#475569]"
+                    : "text-[#1E3D13]"
               }`}
             >
               {task.title}
@@ -154,41 +166,53 @@ export function TaskCard({
             </div>
           )}
 
-          {task.status === "chua_lam" && (
-            <button
-              type="button"
-              disabled={isBursting}
-              onClick={() => onMarkDone(task.id)}
-              aria-label={`Con làm xong việc ${task.title}`}
-              className="flex min-h-[48px] min-w-[84px] cursor-pointer items-center justify-center rounded-2xl border-b-4 border-[#328512] bg-[#46B11D] px-4 py-2 text-[17px] font-bold text-white shadow-sm transition-all duration-150 hover:bg-[#3EA118] active:translate-y-1 active:border-b-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#46B11D] focus-visible:ring-offset-2 disabled:scale-95"
+          {isUpcoming ? (
+            <span
+              aria-disabled="true"
+              className="inline-flex min-h-[40px] shrink-0 items-center gap-1 whitespace-nowrap rounded-2xl border border-sky-200/90 bg-sky-50 px-3 py-1.5 text-xs font-semibold text-[#0369A1]"
             >
-              Xong!
-            </button>
-          )}
-
-          {isWaiting && (
-            <div className="flex flex-col items-center justify-center gap-1">
-              <span className="inline-flex items-center gap-1 rounded-xl bg-[#FEF3C7] px-2.5 py-1 text-[13px] font-medium text-[#92400E]">
-                <Clock className="h-3.5 w-3.5 shrink-0 text-[#D97706]" />
-                <span>Chờ mẹ duyệt</span>
-              </span>
-              <button
-                type="button"
-                onClick={() => onUndoWaiting(task.id)}
-                aria-label={`Hủy báo xong việc ${task.title}`}
-                className="inline-flex min-h-[26px] cursor-pointer items-center gap-1 rounded-lg px-2 text-xs font-normal text-[#64748B] transition-colors hover:bg-stone-100 hover:text-[#1E3D13] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#46B11D]/50"
-              >
-                <RotateCcw className="h-3 w-3" />
-                <span>Hủy</span>
-              </button>
-            </div>
-          )}
-
-          {isCompleted && (
-            <span className="inline-flex min-h-[38px] items-center gap-1 rounded-2xl bg-[#46B11D]/15 px-3 py-1 text-[13px] font-semibold text-[#2F7D12]">
-              <Check className="h-3.5 w-3.5 stroke-[2.5]" />
-              <span>Đã xong</span>
+              <Lock className="h-3.5 w-3.5 shrink-0" />
+              <span>{upcomingLabel}</span>
             </span>
+          ) : (
+            <>
+              {task.status === "chua_lam" && (
+                <button
+                  type="button"
+                  disabled={isBursting}
+                  onClick={() => onMarkDone(task.id)}
+                  aria-label={`Con làm xong việc ${task.title}`}
+                  className="flex min-h-[48px] min-w-[84px] cursor-pointer items-center justify-center rounded-2xl border-b-4 border-[#328512] bg-[#46B11D] px-4 py-2 text-[17px] font-bold text-white shadow-sm transition-all duration-150 hover:bg-[#3EA118] active:translate-y-1 active:border-b-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#46B11D] focus-visible:ring-offset-2 disabled:scale-95"
+                >
+                  Xong!
+                </button>
+              )}
+
+              {isWaiting && (
+                <div className="flex flex-col items-center justify-center gap-1">
+                  <span className="inline-flex items-center gap-1 rounded-xl bg-[#FEF3C7] px-2.5 py-1 text-[13px] font-medium text-[#92400E]">
+                    <Clock className="h-3.5 w-3.5 shrink-0 text-[#D97706]" />
+                    <span>Chờ mẹ duyệt</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onUndoWaiting(task.id)}
+                    aria-label={`Hủy báo xong việc ${task.title}`}
+                    className="inline-flex min-h-[26px] cursor-pointer items-center gap-1 rounded-lg px-2 text-xs font-normal text-[#64748B] transition-colors hover:bg-stone-100 hover:text-[#1E3D13] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#46B11D]/50"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    <span>Hủy</span>
+                  </button>
+                </div>
+              )}
+
+              {isCompleted && (
+                <span className="inline-flex min-h-[38px] items-center gap-1 rounded-2xl bg-[#46B11D]/15 px-3 py-1 text-[13px] font-semibold text-[#2F7D12]">
+                  <Check className="h-3.5 w-3.5 stroke-[2.5]" />
+                  <span>Đã xong</span>
+                </span>
+              )}
+            </>
           )}
         </div>
       </div>

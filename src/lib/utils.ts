@@ -119,6 +119,28 @@ export function getDailySnapshotTasksForChild(
   );
 }
 
+/**
+ * Upcoming tasks scheduled for tomorrow (or a future effectiveFromDate) so kids can
+ * preview them with excitement without being able to mark them done before 06:00 tomorrow.
+ */
+export function getUpcomingTasksForChild(
+  state: AppState,
+  childId: string,
+  now = new Date()
+): TaskItem[] {
+  const activeDay = getActiveDayKey(now);
+  const todayTasks = getDailySnapshotTasksForChild(state, childId, now);
+  const todayIds = new Set(todayTasks.map((t) => t.id));
+
+  return state.tasks.filter(
+    (t) =>
+      t.childId === childId &&
+      !t.isHidden &&
+      !todayIds.has(t.id) &&
+      Boolean(t.effectiveFromDate && t.effectiveFromDate > activeDay)
+  );
+}
+
 export function isResponsibilityScheduledToday(task: TaskItem, now = new Date()): boolean {
   if (task.type !== "trach_nhiem") return false;
   return isTaskScheduledForDate(task, getActiveDayKey(now));

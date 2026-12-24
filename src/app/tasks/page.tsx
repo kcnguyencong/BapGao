@@ -13,7 +13,12 @@ import {
 } from "lucide-react";
 import { useAppStore } from "@/context/AppStoreContext";
 import { TaskItem } from "@/lib/types";
-import { getDailySnapshotTasksForChild } from "@/lib/utils";
+import {
+  formatShortVietnameseDate,
+  getDailySnapshotTasksForChild,
+  getTomorrowDateKey,
+  getUpcomingTasksForChild,
+} from "@/lib/utils";
 import { getMascotStage, MamXuMascot } from "@/components/MamXuMascot";
 import { TaskCard } from "@/components/TaskCard";
 
@@ -100,8 +105,11 @@ export default function ChildTasksPage() {
     );
   }
 
-  // Strictly display today's locked dailySnapshot (06:00 - 22:00)
+  // Strictly display today's locked dailySnapshot (06:00 - 22:00) for active tasks,
+  // plus read-only preview of upcoming tasks starting at 06:00 tomorrow!
   const childTasks = getDailySnapshotTasksForChild(state, activeChild.id);
+  const upcomingTasks = getUpcomingTasksForChild(state, activeChild.id);
+  const tomorrowKey = getTomorrowDateKey();
   const childGoals = state.goals.filter((g) => g.childId === activeChild.id);
   const primaryGoal =
     childGoals.find((g) => g.status === "active" && g.isPrimary) ||
@@ -113,6 +121,15 @@ export default function ChildTasksPage() {
   const earnTasks = sortTasksForQuestBoard(
     childTasks.filter((t) => t.type === "kiem_them")
   );
+  const upcomingResponsibility = upcomingTasks.filter((t) => t.type === "trach_nhiem");
+  const upcomingEarn = upcomingTasks.filter((t) => t.type === "kiem_them");
+
+  const getUpcomingLabel = (task: TaskItem) =>
+    task.effectiveFromDate === tomorrowKey
+      ? "06:00 mai"
+      : task.effectiveFromDate
+        ? `06:00 ${formatShortVietnameseDate(task.effectiveFromDate)}`
+        : "06:00 mai";
 
   const totalCount = childTasks.length;
   const doneOrSubmittedCount = childTasks.filter(
@@ -289,7 +306,9 @@ export default function ChildTasksPage() {
               <span>
                 {remainingTodoCount > 0
                   ? `Còn ${remainingTodoCount} việc nữa thôi!`
-                  : "Hoàn thành hết hôm nay rồi! 🎉"}
+                  : totalCount === 0 && upcomingTasks.length > 0
+                    ? `Sắp mở ${upcomingTasks.length} việc vào 06:00 mai!`
+                    : "Hoàn thành hết hôm nay rồi! 🎉"}
               </span>
             </div>
           </div>
@@ -328,70 +347,91 @@ export default function ChildTasksPage() {
       {/* ================= 2. 3D OVERLAPPING DAILY REWARD CARD (-mt-8) & QUEST LIST ================= */}
       <main className="relative z-20 -mt-8 space-y-4 px-4">
         {/* Elevated Progress Card Overlapping Directly Onto the Deep Moss Wave Band */}
-        <section
-          aria-label="Tiến độ nhiệm vụ hôm nay"
-          className={`relative z-10 rounded-2xl border bg-white px-4 py-3.5 shadow-md transition-colors ${
-            allDoneToday ? "border-[#BFE2A8]" : "border-[#DCE8D3]"
-          }`}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <p className="text-[15px] font-bold tabular-nums text-[#1E3D13]">
-              Đã xong {doneOrSubmittedCount}/{totalCount} việc
-            </p>
-
-            {/* Daily Reward Gift Pill at End of Progress */}
-            <div
-              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[13px] font-bold tabular-nums shadow-2xs ${
-                allDoneToday
-                  ? "animate-gift-bob border-[#F59E0B] bg-[#FEF3C7] text-[#92400E]"
-                  : "border-amber-200/80 bg-amber-50 text-[#B45309]"
-              }`}
-            >
-              <Gift className="h-4 w-4 text-[#F59E0B]" />
-              <span>
-                {totalDailyEarnCoins > 0 ? `+${totalDailyEarnCoins} xu` : "Giữ chuỗi"}
+        {totalCount === 0 && upcomingTasks.length > 0 ? (
+          <section
+            aria-label="Nhiệm vụ sắp mở sáng mai"
+            className="relative z-10 rounded-2xl border border-sky-200/90 bg-white px-4 py-3.5 shadow-md"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[15px] font-bold text-[#1E3D13]">
+                Hẹn gặp bé lúc 06:00 sáng mai!
+              </p>
+              <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-sky-50 px-2.5 py-1 text-xs font-bold tabular-nums text-[#0369A1]">
+                <Clock className="h-3.5 w-3.5" />
+                <span>{upcomingTasks.length} việc mới</span>
               </span>
             </div>
-          </div>
-
-          {/* Smooth Green Progress Bar */}
-          <div
-            className="mt-2.5 h-3 w-full overflow-hidden rounded-full bg-[#E5F0DF]"
-            role="progressbar"
-            aria-valuenow={progressPct}
-            aria-valuemin={0}
-            aria-valuemax={100}
+            <p className="mt-1.5 text-xs font-normal leading-relaxed text-[#64748B]">
+              Bé xem trước các nhiệm vụ ngày mai ở bên dưới nhé, sáng mai 06:00 sẽ mở nút
+              &ldquo;Xong!&rdquo; để bé bắt đầu tích xu.
+            </p>
+          </section>
+        ) : (
+          <section
             aria-label="Tiến độ nhiệm vụ hôm nay"
+            className={`relative z-10 rounded-2xl border bg-white px-4 py-3.5 shadow-md transition-colors ${
+              allDoneToday ? "border-[#BFE2A8]" : "border-[#DCE8D3]"
+            }`}
           >
-            <div
-              className="relative h-full overflow-hidden rounded-full bg-[#46B11D] transition-all duration-500 ease-out"
-              style={{ width: `${doneOrSubmittedCount > 0 ? Math.max(progressPct, 8) : 0}%` }}
-            >
-              {doneOrSubmittedCount > 0 && (
-                <span
-                  aria-hidden="true"
-                  className="animate-progress-shimmer pointer-events-none absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-transparent via-white/55 to-transparent"
-                />
-              )}
-            </div>
-          </div>
-
-          {/* All-Done Quick CTA back to Garden */}
-          {allDoneToday && (
-            <div className="mt-3 flex items-center justify-between gap-2 border-t border-[#E6F1DF] pt-2.5">
-              <p className="text-xs font-medium text-[#2F7D12]">
-                Hoàn thành xuất sắc hôm nay!
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[15px] font-bold tabular-nums text-[#1E3D13]">
+                Đã xong {doneOrSubmittedCount}/{totalCount} việc
               </p>
-              <Link
-                href="/"
-                className="inline-flex min-h-[38px] shrink-0 items-center gap-1 rounded-full bg-[#46B11D] px-3.5 py-1.5 text-[13px] font-bold text-white shadow-xs transition-all hover:bg-[#3A9616] active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#46B11D]"
+
+              {/* Daily Reward Gift Pill at End of Progress */}
+              <div
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[13px] font-bold tabular-nums shadow-2xs ${
+                  allDoneToday
+                    ? "animate-gift-bob border-[#F59E0B] bg-[#FEF3C7] text-[#92400E]"
+                    : "border-amber-200/80 bg-amber-50 text-[#B45309]"
+                }`}
               >
-                <span>Về khu vườn mở quà</span>
-                <ArrowRight className="h-3.5 w-3.5" />
-              </Link>
+                <Gift className="h-4 w-4 text-[#F59E0B]" />
+                <span>
+                  {totalDailyEarnCoins > 0 ? `+${totalDailyEarnCoins} xu` : "Giữ chuỗi"}
+                </span>
+              </div>
             </div>
-          )}
-        </section>
+
+            {/* Smooth Green Progress Bar */}
+            <div
+              className="mt-2.5 h-3 w-full overflow-hidden rounded-full bg-[#E5F0DF]"
+              role="progressbar"
+              aria-valuenow={progressPct}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-label="Tiến độ nhiệm vụ hôm nay"
+            >
+              <div
+                className="relative h-full overflow-hidden rounded-full bg-[#46B11D] transition-all duration-500 ease-out"
+                style={{ width: `${doneOrSubmittedCount > 0 ? Math.max(progressPct, 8) : 0}%` }}
+              >
+                {doneOrSubmittedCount > 0 && (
+                  <span
+                    aria-hidden="true"
+                    className="animate-progress-shimmer pointer-events-none absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-transparent via-white/55 to-transparent"
+                  />
+                )}
+              </div>
+            </div>
+
+            {/* All-Done Quick CTA back to Garden */}
+            {allDoneToday && (
+              <div className="mt-3 flex items-center justify-between gap-2 border-t border-[#E6F1DF] pt-2.5">
+                <p className="text-xs font-medium text-[#2F7D12]">
+                  Hoàn thành xuất sắc hôm nay!
+                </p>
+                <Link
+                  href="/"
+                  className="inline-flex min-h-[38px] shrink-0 items-center gap-1 rounded-full bg-[#46B11D] px-3.5 py-1.5 text-[13px] font-bold text-white shadow-xs transition-all hover:bg-[#3A9616] active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#46B11D]"
+                >
+                  <span>Về khu vườn mở quà</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+              </div>
+            )}
+          </section>
+        )}
 
         {/* Yellow Waiting Banner */}
         {waitingCount > 0 && (
@@ -419,7 +459,7 @@ export default function ChildTasksPage() {
             </span>
           </div>
 
-          {responsibilityTasks.length === 0 ? (
+          {responsibilityTasks.length === 0 && upcomingResponsibility.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-[#D6E2CE] bg-white/80 p-3.5 text-center text-xs font-normal text-[#64748B]">
               Chưa có việc trách nhiệm nào cho {activeChild.name}.
             </div>
@@ -431,6 +471,16 @@ export default function ChildTasksPage() {
                   task={task}
                   isBursting={burstingTaskId === task.id}
                   justSubmitted={recentSubmittedId === task.id}
+                  onMarkDone={handleMarkDone}
+                  onUndoWaiting={undoTaskWaitingApproval}
+                />
+              ))}
+              {upcomingResponsibility.map((task) => (
+                <TaskCard
+                  key={task.id}
+                  task={task}
+                  isUpcoming={true}
+                  upcomingLabel={getUpcomingLabel(task)}
                   onMarkDone={handleMarkDone}
                   onUndoWaiting={undoTaskWaitingApproval}
                 />
@@ -451,7 +501,7 @@ export default function ChildTasksPage() {
             </span>
           </div>
 
-          {earnTasks.length === 0 ? (
+          {earnTasks.length === 0 && upcomingEarn.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-[#D6E2CE] bg-white/80 p-3.5 text-center text-xs font-normal text-[#64748B]">
               Chưa có việc kiếm thêm nào cho {activeChild.name}.
             </div>
@@ -463,6 +513,16 @@ export default function ChildTasksPage() {
                   task={task}
                   isBursting={burstingTaskId === task.id}
                   justSubmitted={recentSubmittedId === task.id}
+                  onMarkDone={handleMarkDone}
+                  onUndoWaiting={undoTaskWaitingApproval}
+                />
+              ))}
+              {upcomingEarn.map((task) => (
+                <TaskCard
+                  key={task.id}
+                  task={task}
+                  isUpcoming={true}
+                  upcomingLabel={getUpcomingLabel(task)}
                   onMarkDone={handleMarkDone}
                   onUndoWaiting={undoTaskWaitingApproval}
                 />
