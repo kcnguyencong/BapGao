@@ -59,6 +59,7 @@ export interface ChildProfile {
 
 export interface TaskItem {
   id: string;
+  groupId?: string;
   childId: string;
   title: string;
   type: TaskType;

@@ -252,6 +252,7 @@ export function normalizeAppState(raw: unknown): AppState | null {
       .filter((t): t is Record<string, unknown> => Boolean(t && typeof t === "object"))
       .map((t, idx) => ({
         id: typeof t.id === "string" && t.id ? t.id : `task-${idx + 1}`,
+        groupId: typeof t.groupId === "string" && t.groupId ? t.groupId : undefined,
         childId:
           typeof t.childId === "string" && validChildren.some((c) => c.id === t.childId)
             ? t.childId

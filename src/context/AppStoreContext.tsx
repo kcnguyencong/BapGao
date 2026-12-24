@@ -110,8 +110,15 @@ interface AppStoreContextValue {
     input: Omit<TaskInput, "childId">
   ) => void;
   updateTask: (taskId: string, input: TaskInput) => void;
+  updateTaskGroup: (
+    existingTaskIds: string[],
+    targetChildIds: string[],
+    input: Omit<TaskInput, "childId">
+  ) => void;
   toggleTaskHidden: (taskId: string) => void;
+  toggleTasksHidden: (taskIds: string[]) => void;
   deleteTask: (taskId: string) => void;
+  deleteTasks: (taskIds: string[]) => void;
   // Multi-goal Wishlist actions
   proposeGoal: (input: { childId: string; title: string; imageUrl: string }) => void;
   approveGoalProposal: (
@@ -1365,9 +1372,11 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
         input.type === "kiem_them" ? Math.max(1, Math.round(input.rewardCoins)) : 0;
       const cleanTitle = input.title.trim();
       const effectiveFromDate = input.effectiveFromDate ?? null;
+      const sharedGroupId = uniqueIds.length > 1 ? createId("tgrp") : undefined;
 
       const newTasks: TaskItem[] = uniqueIds.map((childId, idx) => ({
         id: `${createId("task")}-${idx}`,
+        groupId: sharedGroupId,
         childId,
         title: cleanTitle,
         type: input.type,
@@ -1471,6 +1480,121 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     [commitLocalState]
   );
 
+  const updateTaskGroup = useCallback(
+    (
+      existingTaskIds: string[],
+      targetChildIds: string[],
+      input: Omit<TaskInput, "childId">
+    ) => {
+      const uniqueTargets = Array.from(new Set(targetChildIds)).filter(Boolean);
+      if (uniqueTargets.length === 0) return;
+
+      const existingIdSet = new Set(existingTaskIds);
+      const activeDay = getActiveDayKey();
+      const rewardCoins =
+        input.type === "kiem_them" ? Math.max(1, Math.round(input.rewardCoins)) : 0;
+      const cleanTitle = input.title.trim();
+
+      commitLocalState((prev) => {
+        const groupTasks = prev.tasks.filter((t) => existingIdSet.has(t.id));
+        if (groupTasks.length === 0) return prev;
+
+        const existingGroupId =
+          groupTasks.find((t) => t.groupId)?.groupId ||
+          (uniqueTargets.length > 1 ? createId("tgrp") : undefined);
+        const groupIdToSet = uniqueTargets.length > 1 ? existingGroupId : undefined;
+
+        const byChildId = new Map<string, TaskItem>();
+        for (const t of groupTasks) {
+          if (!byChildId.has(t.childId)) byChildId.set(t.childId, t);
+        }
+
+        const nextEffective =
+          input.effectiveFromDate !== undefined
+            ? input.effectiveFromDate
+            : groupTasks[0].effectiveFromDate ?? null;
+
+        const nextSnapshots: Record<string, DailySnapshotEntry> = {
+          ...(prev.dailySnapshots || {}),
+        };
+
+        const replacementTasks: TaskItem[] = uniqueTargets.map((childId, idx) => {
+          const existing = byChildId.get(childId);
+          const task: TaskItem = existing
+            ? {
+                ...existing,
+                groupId: groupIdToSet,
+                title: cleanTitle,
+                type: input.type,
+                rewardCoins,
+                frequency: input.frequency,
+                effectiveFromDate: nextEffective,
+              }
+            : {
+                id: `${createId("task")}-${idx}`,
+                groupId: groupIdToSet,
+                childId,
+                title: cleanTitle,
+                type: input.type,
+                rewardCoins,
+                frequency: input.frequency,
+                status: "chua_lam",
+                streak: 0,
+                isHidden: groupTasks[0].isHidden,
+                effectiveFromDate: nextEffective,
+              };
+
+          if (task.type === "kiem_them") {
+            const snapKey = getSnapshotKey(task.childId, activeDay);
+            const snap = nextSnapshots[snapKey];
+            const shouldIncludeToday =
+              (!nextEffective || nextEffective <= activeDay) &&
+              isTaskScheduledForDate(task, activeDay);
+            if (snap) {
+              if (shouldIncludeToday && !snap.taskIds.includes(task.id)) {
+                nextSnapshots[snapKey] = {
+                  ...snap,
+                  taskIds: [...snap.taskIds, task.id],
+                };
+              } else if (!shouldIncludeToday && snap.taskIds.includes(task.id)) {
+                nextSnapshots[snapKey] = {
+                  ...snap,
+                  taskIds: snap.taskIds.filter((id) => id !== task.id),
+                };
+              }
+            } else if (shouldIncludeToday) {
+              nextSnapshots[snapKey] = {
+                childId: task.childId,
+                date: activeDay,
+                taskIds: [task.id],
+                createdAt: new Date().toISOString(),
+              };
+            }
+          }
+
+          return task;
+        });
+
+        // Keep original list position where the first group item appeared
+        const firstIdx = prev.tasks.findIndex((t) => existingIdSet.has(t.id));
+        const remaining = prev.tasks.filter((t) => !existingIdSet.has(t.id));
+        const insertAt = Math.max(0, Math.min(firstIdx, remaining.length));
+        const nextTasks = [
+          ...remaining.slice(0, insertAt),
+          ...replacementTasks,
+          ...remaining.slice(insertAt),
+        ];
+
+        return {
+          ...prev,
+          tasks: nextTasks,
+          dailySnapshots: nextSnapshots,
+        };
+      });
+    },
+    [commitLocalState]
+  );
+
   const toggleTaskHidden = useCallback((taskId: string) => {
     commitLocalState((prev) => ({
       ...prev,
@@ -1480,12 +1604,43 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     }));
   }, [commitLocalState]);
 
+  const toggleTasksHidden = useCallback(
+    (taskIds: string[]) => {
+      const idSet = new Set(taskIds);
+      if (idSet.size === 0) return;
+      commitLocalState((prev) => {
+        const group = prev.tasks.filter((t) => idSet.has(t.id));
+        const allHidden = group.length > 0 && group.every((t) => t.isHidden);
+        const nextHidden = !allHidden;
+        return {
+          ...prev,
+          tasks: prev.tasks.map((t) =>
+            idSet.has(t.id) ? { ...t, isHidden: nextHidden } : t
+          ),
+        };
+      });
+    },
+    [commitLocalState]
+  );
+
   const deleteTask = useCallback((taskId: string) => {
     commitLocalState((prev) => ({
       ...prev,
       tasks: prev.tasks.filter((t) => t.id !== taskId),
     }));
-  }, []);
+  }, [commitLocalState]);
+
+  const deleteTasks = useCallback(
+    (taskIds: string[]) => {
+      const idSet = new Set(taskIds);
+      if (idSet.size === 0) return;
+      commitLocalState((prev) => ({
+        ...prev,
+        tasks: prev.tasks.filter((t) => !idSet.has(t.id)),
+      }));
+    },
+    [commitLocalState]
+  );
 
   const proposeGoal = useCallback(
     (input: { childId: string; title: string; imageUrl: string }) => {
@@ -1877,8 +2032,11 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
         addTask,
         addTaskForChildren,
         updateTask,
+        updateTaskGroup,
         toggleTaskHidden,
+        toggleTasksHidden,
         deleteTask,
+        deleteTasks,
         proposeGoal,
         approveGoalProposal,
         rejectGoalProposal,

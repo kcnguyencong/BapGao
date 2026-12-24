@@ -73,6 +73,37 @@ interface ConfirmDialogState {
   onConfirm: () => void;
 }
 
+interface GroupedTaskCard {
+  key: string;
+  representative: TaskItem;
+  tasks: TaskItem[];
+}
+
+function groupManagedTasks(tasks: TaskItem[], shouldGroup: boolean): GroupedTaskCard[] {
+  if (!shouldGroup) {
+    return tasks.map((t) => ({ key: t.id, representative: t, tasks: [t] }));
+  }
+  const map = new Map<string, GroupedTaskCard>();
+  for (const t of tasks) {
+    const sigKey = t.groupId
+      ? `grp:${t.groupId}`
+      : `sig:${t.title.trim().toLowerCase()}|${t.type}|${t.rewardCoins}|${t.frequency}|${t.effectiveFromDate || ""}|${t.isHidden ? "1" : "0"}`;
+    const existing = map.get(sigKey);
+    if (existing && !existing.tasks.some((item) => item.childId === t.childId)) {
+      existing.tasks.push(t);
+    } else if (!existing) {
+      map.set(sigKey, { key: sigKey, representative: t, tasks: [t] });
+    } else {
+      map.set(`single:${t.id}`, {
+        key: `single:${t.id}`,
+        representative: t,
+        tasks: [t],
+      });
+    }
+  }
+  return Array.from(map.values());
+}
+
 export function ParentDashboard() {
   const router = useRouter();
   const {
@@ -90,9 +121,9 @@ export function ParentDashboard() {
     rejectTask,
     resetDailyCompletedTasks,
     addTaskForChildren,
-    updateTask,
-    toggleTaskHidden,
-    deleteTask,
+    updateTaskGroup,
+    toggleTasksHidden,
+    deleteTasks,
     approveGoalProposal,
     setPrimaryGoal,
     addGoal,
@@ -120,7 +151,7 @@ export function ParentDashboard() {
   const [editingChild, setEditingChild] = useState<ChildProfile | null>(null);
 
   const [taskModalOpen, setTaskModalOpen] = useState(false);
-  const [editingTask, setEditingTask] = useState<TaskItem | null>(null);
+  const [editingTasks, setEditingTasks] = useState<TaskItem[] | null>(null);
 
   const [goalModalOpen, setGoalModalOpen] = useState(false);
   const [editingGoal, setEditingGoal] = useState<GoalItem | null>(null);
@@ -219,6 +250,11 @@ export function ParentDashboard() {
     : state.tasks;
   const managedResponsibilityTasks = managedTasks.filter((t) => t.type === "trach_nhiem");
   const managedEarnTasks = managedTasks.filter((t) => t.type === "kiem_them");
+  const managedResponsibilityCards = groupManagedTasks(
+    managedResponsibilityTasks,
+    !filteredChild
+  );
+  const managedEarnCards = groupManagedTasks(managedEarnTasks, !filteredChild);
   const completedRepeatableCount = managedTasks.filter(
     (t) => t.status === "hoan_thanh" && t.frequency !== "mot_lan"
   ).length;
@@ -230,10 +266,16 @@ export function ParentDashboard() {
   const managedActiveGoals = managedGoals.filter((g) => g.status === "active");
   const managedPurchasedGoals = managedGoals.filter((g) => g.status === "purchased");
 
-  // Summary counts for the 4 Settings Menu cards
+  // Summary counts for the Settings Menu cards (grouped so shared tasks count once)
   const childrenNamesSummary = state.children.map((c) => c.name).join(", ");
-  const activeTaskCount = state.tasks.filter((t) => !t.isHidden).length;
-  const hiddenTaskCount = state.tasks.filter((t) => t.isHidden).length;
+  const activeTaskCount = groupManagedTasks(
+    state.tasks.filter((t) => !t.isHidden),
+    true
+  ).length;
+  const hiddenTaskCount = groupManagedTasks(
+    state.tasks.filter((t) => t.isHidden),
+    true
+  ).length;
   const activeGoalCount = state.goals.filter((g) => g.status === "active").length;
   const allPendingWishCount = state.goals.filter((g) => g.status === "pending_approval").length;
 
@@ -339,20 +381,25 @@ export function ParentDashboard() {
     </div>
   );
 
-  // Helper to render a single task card in Module 2 (Danh sách Việc nhà)
-  const renderManagedTaskCard = (task: TaskItem) => {
-    const owner = getChildById(task.childId);
+  // Helper to render a single or grouped multi-child task card in Module 2 (Danh sách Việc nhà)
+  const renderManagedTaskCard = (card: GroupedTaskCard) => {
+    const task = card.representative;
+    const taskIds = card.tasks.map((t) => t.id);
+    const assignedChildren = card.tasks
+      .map((t) => getChildById(t.childId))
+      .filter((c): c is ChildProfile => Boolean(c));
     const isEarn = task.type === "kiem_them";
-    const isHidden = Boolean(task.isHidden);
+    const isHidden = card.tasks.every((t) => Boolean(t.isHidden));
     const activeDayKey = getActiveDayKey();
     const tomorrowKey = getTomorrowDateKey();
     const isScheduledFuture = Boolean(
       task.effectiveFromDate && task.effectiveFromDate > activeDayKey
     );
+    const assignedNamesText = assignedChildren.map((c) => c.name).join(", ");
 
     return (
       <article
-        key={task.id}
+        key={card.key}
         className={`rounded-3xl border bg-white p-3.5 shadow-sm transition-opacity ${
           isHidden ? "border-dashed border-[#D4E0CC] opacity-75" : "border-[#E5ECE0]"
         }`}
@@ -360,12 +407,16 @@ export function ParentDashboard() {
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-1.5">
-              {!filteredChild && owner && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-[#EBF2E5] py-0.5 pr-2 pl-1 text-[11px] font-semibold text-[#1E3D13]">
-                  <ChildAvatar avatar={owner.avatar} size="xs" className="h-4 w-4 ring-0" />
-                  <span>{owner.name}</span>
-                </span>
-              )}
+              {!filteredChild &&
+                assignedChildren.map((owner) => (
+                  <span
+                    key={owner.id}
+                    className="inline-flex items-center gap-1 rounded-full bg-[#EBF2E5] py-0.5 pr-2 pl-1 text-[11px] font-semibold text-[#1E3D13]"
+                  >
+                    <ChildAvatar avatar={owner.avatar} size="xs" className="h-4 w-4 ring-0" />
+                    <span>{owner.name}</span>
+                  </span>
+                ))}
               <span className="rounded-full bg-[#F7F9F4] px-2 py-0.5 text-[11px] font-medium text-[#64748B]">
                 {formatFrequencyLabel(task.frequency)}
               </span>
@@ -402,7 +453,7 @@ export function ParentDashboard() {
           <button
             type="button"
             onClick={() => {
-              setEditingTask(task);
+              setEditingTasks(card.tasks);
               setTaskModalOpen(true);
             }}
             className="inline-flex min-h-[36px] flex-1 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-xl bg-[#F1F6EB] px-2.5 text-xs font-semibold text-[#1E3D13] transition-colors hover:bg-[#E5ECE0]"
@@ -414,7 +465,7 @@ export function ParentDashboard() {
           <button
             type="button"
             onClick={() => {
-              toggleTaskHidden(task.id);
+              toggleTasksHidden(taskIds);
               showNotice(
                 isHidden
                   ? `Đã hiện lại việc "${task.title}".`
@@ -445,11 +496,14 @@ export function ParentDashboard() {
             onClick={() =>
               setConfirmDialog({
                 title: "Xóa việc nhà",
-                message: `Bạn chắc chắn muốn xóa việc "${task.title}"?`,
+                message:
+                  card.tasks.length > 1
+                    ? `Bạn chắc chắn muốn xóa việc "${task.title}" của cả ${assignedNamesText}?`
+                    : `Bạn chắc chắn muốn xóa việc "${task.title}"?`,
                 confirmLabel: "Xác nhận xóa",
                 tone: "danger",
                 onConfirm: () => {
-                  deleteTask(task.id);
+                  deleteTasks(taskIds);
                   setConfirmDialog(null);
                   showNotice(`Đã xóa việc "${task.title}".`);
                 },
@@ -1154,7 +1208,7 @@ export function ParentDashboard() {
               <button
                 type="button"
                 onClick={() => {
-                  setEditingTask(null);
+                  setEditingTasks(null);
                   setTaskModalOpen(true);
                 }}
                 className="inline-flex min-h-[40px] shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-2xl bg-[#46B11D] px-3.5 text-xs font-bold text-white shadow-xs transition-all hover:bg-[#3A9616] active:scale-95"
@@ -1207,7 +1261,7 @@ export function ParentDashboard() {
                     taskModuleTab === "trach_nhiem" ? "text-[#EA580C]" : "text-[#7A8C72]"
                   }`}
                 />
-                <span>Trách nhiệm ({managedResponsibilityTasks.length})</span>
+                <span>Trách nhiệm ({managedResponsibilityCards.length})</span>
               </button>
 
               <button
@@ -1226,7 +1280,7 @@ export function ParentDashboard() {
                     taskModuleTab === "kiem_them" ? "text-[#F59E0B]" : "text-[#7A8C72]"
                   }`}
                 />
-                <span>Kiếm thêm ({managedEarnTasks.length})</span>
+                <span>Kiếm thêm ({managedEarnCards.length})</span>
               </button>
             </div>
 
@@ -1239,13 +1293,13 @@ export function ParentDashboard() {
                   </span>
                 </div>
 
-                {managedResponsibilityTasks.length === 0 ? (
+                {managedResponsibilityCards.length === 0 ? (
                   <p className="rounded-2xl border border-dashed border-[#D6E2CE] bg-white/75 p-4 text-center text-xs text-[#64748B]">
                     Chưa có việc trách nhiệm nào.
                   </p>
                 ) : (
                   <div className="space-y-2.5">
-                    {managedResponsibilityTasks.map(renderManagedTaskCard)}
+                    {managedResponsibilityCards.map(renderManagedTaskCard)}
                   </div>
                 )}
               </section>
@@ -1258,13 +1312,13 @@ export function ParentDashboard() {
                   </span>
                 </div>
 
-                {managedEarnTasks.length === 0 ? (
+                {managedEarnCards.length === 0 ? (
                   <p className="rounded-2xl border border-dashed border-[#D6E2CE] bg-white/75 p-4 text-center text-xs text-[#64748B]">
                     Chưa có việc kiếm thêm nào.
                   </p>
                 ) : (
                   <div className="space-y-2.5">
-                    {managedEarnTasks.map(renderManagedTaskCard)}
+                    {managedEarnCards.map(renderManagedTaskCard)}
                   </div>
                 )}
               </section>
@@ -1892,15 +1946,14 @@ export function ParentDashboard() {
 
       <TaskFormModal
         isOpen={taskModalOpen}
-        editingTask={editingTask}
+        editingTasks={editingTasks}
         childrenList={state.children}
         defaultChildId={childFilterId}
         defaultType={taskModuleTab}
         onClose={() => setTaskModalOpen(false)}
         onSave={(payload) => {
-          if (payload.editingId) {
-            updateTask(payload.editingId, {
-              childId: payload.childIds[0],
+          if (payload.editingIds.length > 0) {
+            updateTaskGroup(payload.editingIds, payload.childIds, {
               title: payload.title,
               type: payload.type,
               rewardCoins: payload.rewardCoins,

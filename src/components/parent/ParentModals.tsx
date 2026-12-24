@@ -246,13 +246,13 @@ export function ChildFormModal({
  * ============================================================================ */
 interface TaskFormModalProps {
   isOpen: boolean;
-  editingTask: TaskItem | null;
+  editingTasks: TaskItem[] | null;
   childrenList: ChildProfile[];
   defaultChildId: string | null;
   defaultType?: TaskType;
   onClose: () => void;
   onSave: (payload: {
-    editingId: string | null;
+    editingIds: string[];
     childIds: string[];
     title: string;
     type: TaskType;
@@ -264,13 +264,15 @@ interface TaskFormModalProps {
 
 export function TaskFormModal({
   isOpen,
-  editingTask,
+  editingTasks,
   childrenList,
   defaultChildId,
   defaultType = "kiem_them",
   onClose,
   onSave,
 }: TaskFormModalProps) {
+  const isEditing = Boolean(editingTasks && editingTasks.length > 0);
+  const primaryEditingTask = isEditing && editingTasks ? editingTasks[0] : null;
   const [childIds, setChildIds] = useState<string[]>([]);
   const [title, setTitle] = useState("");
   const [type, setType] = useState<TaskType>("kiem_them");
@@ -287,14 +289,15 @@ export function TaskFormModal({
     if (!isOpen) return;
     setError(null);
     const curActiveDay = getActiveDayKey();
-    if (editingTask) {
-      setChildIds([editingTask.childId]);
-      setTitle(editingTask.title);
-      setType(editingTask.type);
-      setRewardStr(String(editingTask.rewardCoins || 5));
-      setFrequency(editingTask.frequency);
+    if (editingTasks && editingTasks.length > 0) {
+      const first = editingTasks[0];
+      setChildIds(Array.from(new Set(editingTasks.map((t) => t.childId))));
+      setTitle(first.title);
+      setType(first.type);
+      setRewardStr(String(first.rewardCoins || 5));
+      setFrequency(first.frequency);
       setApplyTiming(
-        editingTask.effectiveFromDate && editingTask.effectiveFromDate > curActiveDay
+        first.effectiveFromDate && first.effectiveFromDate > curActiveDay
           ? "tomorrow"
           : "today"
       );
@@ -309,13 +312,9 @@ export function TaskFormModal({
       setFrequency("hang_ngay");
       setApplyTiming("tomorrow");
     }
-  }, [isOpen, editingTask, defaultChildId, defaultType, childrenList]);
+  }, [isOpen, editingTasks, defaultChildId, defaultType, childrenList]);
 
   const toggleChild = (id: string) => {
-    if (editingTask) {
-      setChildIds([id]);
-      return;
-    }
     setChildIds((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
     );
@@ -338,8 +337,8 @@ export function TaskFormModal({
       setError("Số xu thưởng phải từ 1 xu trở lên.");
       return;
     }
-    let effectiveFromDate: string | null = editingTask?.effectiveFromDate ?? null;
-    if (!editingTask) {
+    let effectiveFromDate: string | null = primaryEditingTask?.effectiveFromDate ?? null;
+    if (!isEditing) {
       if (afterSix) {
         if (type === "trach_nhiem") {
           effectiveFromDate = tomorrowKey;
@@ -354,7 +353,7 @@ export function TaskFormModal({
     }
 
     onSave({
-      editingId: editingTask ? editingTask.id : null,
+      editingIds: editingTasks ? editingTasks.map((t) => t.id) : [],
       childIds,
       title: trimmed,
       type,
@@ -368,10 +367,10 @@ export function TaskFormModal({
   return (
     <ParentModal
       isOpen={isOpen}
-      title={editingTask ? "Sửa công việc" : "Thêm việc nhà mới"}
+      title={isEditing ? "Sửa công việc" : "Thêm việc nhà mới"}
       subtitle={
-        editingTask
-          ? "Chỉnh sửa nội dung, số xu hoặc tần suất lặp"
+        isEditing
+          ? "Chỉnh sửa nội dung, số xu, tần suất hoặc các bé được giao"
           : "Có thể giao cùng lúc cho nhiều bé trong nhà"
       }
       onClose={onClose}
@@ -380,9 +379,9 @@ export function TaskFormModal({
         <div>
           <div className="mb-1.5 flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-[#1E3D13]">
-              {editingTask ? "Giao cho bé" : "Giao cho bé (chọn nhiều bé được)"}
+              Giao cho bé (chọn nhiều bé được)
             </span>
-            {!editingTask && childrenList.length > 1 && (
+            {childrenList.length > 1 && (
               <button
                 type="button"
                 onClick={() =>
@@ -538,7 +537,7 @@ export function TaskFormModal({
         </div>
 
         {/* Effective Date selector for Earn tasks (Ngày mai | Hôm nay) */}
-        {type === "kiem_them" && (afterSix || Boolean(editingTask?.effectiveFromDate)) && (
+        {type === "kiem_them" && (afterSix || Boolean(primaryEditingTask?.effectiveFromDate)) && (
           <div className="flex items-center justify-between gap-2 rounded-2xl border border-[#E5ECE0] bg-[#FAFDF8] px-3 py-2.5">
             <span className="text-xs font-semibold text-[#1E3D13]">Áp dụng từ:</span>
             <div className="grid grid-cols-2 gap-1 rounded-xl bg-[#EBF2E5] p-0.5">
@@ -586,12 +585,12 @@ export function TaskFormModal({
             type="submit"
             className="min-h-[46px] cursor-pointer rounded-2xl bg-[#46B11D] px-4 text-sm font-bold text-white shadow-[0_3px_0_0_#2F8211] transition-all hover:bg-[#3A9616] active:translate-y-[1px]"
           >
-            {editingTask ? "Lưu thay đổi" : "Lưu việc nhà"}
+            {isEditing ? "Lưu thay đổi" : "Lưu việc nhà"}
           </button>
         </div>
 
         {/* Friendly notice when adding a Responsibility task after 06:00 */}
-        {!editingTask && afterSix && type === "trach_nhiem" && (
+        {!isEditing && afterSix && type === "trach_nhiem" && (
           <p className="rounded-xl bg-[#FFF8EB] px-3 py-2 text-center text-[11px] font-medium leading-relaxed text-[#92400E]">
             Việc trách nhiệm mới sẽ bắt đầu xuất hiện vào 06:00 sáng mai để bé không bị bất
             ngờ hôm nay.
