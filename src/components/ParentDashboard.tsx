@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
+  Award,
   Check,
   CheckCheck,
   CheckCircle2,
@@ -61,6 +62,7 @@ type ParentView =
   | "settings_children"
   | "settings_tasks"
   | "settings_goals"
+  | "settings_rules"
   | "settings_system";
 
 interface ConfirmDialogState {
@@ -288,6 +290,7 @@ export function ParentDashboard() {
     view === "settings_children" ||
     view === "settings_tasks" ||
     view === "settings_goals" ||
+    view === "settings_rules" ||
     view === "settings_system";
 
   // Reusable compact child filter strip (used in Tasks & Goals sub-modules)
@@ -935,7 +938,32 @@ export function ParentDashboard() {
                 <ChevronRight className="h-5 w-5 shrink-0 text-[#94A3B8]" />
               </button>
 
-              {/* Module 4: Hệ thống & Bảo mật */}
+              {/* Module 4: Quy tắc thưởng & chuỗi ngày */}
+              <button
+                type="button"
+                onClick={() => navigateView("settings_rules")}
+                className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-3xl border border-[#E5ECE0] bg-white p-4 text-left shadow-sm transition-all hover:border-[#CBE5B9] active:scale-[0.99]"
+              >
+                <div className="flex min-w-0 items-center gap-3.5">
+                  <span className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#EBF7E3] text-[#46B11D]">
+                    <Award className="h-6 w-6" />
+                  </span>
+                  <div className="min-w-0">
+                    <h2 className="text-base font-bold text-[#1E3D13]">
+                      Quy tắc thưởng &amp; chuỗi ngày
+                    </h2>
+                    <p className="mt-0.5 truncate text-xs font-normal text-[#64748B]">
+                      Thưởng ngày +{state.rewardRules.dailyBonusCoins} xu, mốc streak
+                      {state.rewardRules.missedPenaltyEnabled
+                        ? ` & trừ -${state.rewardRules.missedPenaltyCoins} xu`
+                        : " & phạt bỏ sót"}
+                    </p>
+                  </div>
+                </div>
+                <ChevronRight className="h-5 w-5 shrink-0 text-[#94A3B8]" />
+              </button>
+
+              {/* Module 5: Hệ thống & Bảo mật */}
               <button
                 type="button"
                 onClick={() => navigateView("settings_system")}
@@ -1135,13 +1163,6 @@ export function ParentDashboard() {
               </button>
             </div>
 
-            {/* Reward & Streak Rules Card at the top of Danh sách Việc nhà */}
-            <RewardRulesCard
-              rules={state.rewardRules}
-              onSave={updateRewardRules}
-              onNotice={showNotice}
-            />
-
             {renderSimpleChildFilter()}
 
             {completedRepeatableCount > 0 && (
@@ -1276,13 +1297,6 @@ export function ParentDashboard() {
                 <span>Thêm ước mơ gợi ý</span>
               </button>
             </div>
-
-            {/* Reward & Streak Rules Card at the top of Danh sách Việc nhà */}
-            <RewardRulesCard
-              rules={state.rewardRules}
-              onSave={updateRewardRules}
-              onNotice={showNotice}
-            />
 
             {renderSimpleChildFilter()}
 
@@ -1571,7 +1585,29 @@ export function ParentDashboard() {
         )}
 
         {/* ========================================================================
-         * MODULE 4: HỆ THỐNG & BẢO MẬT
+         * MODULE 4: QUY TẮC THƯỞNG & CHUỖI NGÀY
+         * ======================================================================== */}
+        {view === "settings_rules" && (
+          <div className="space-y-4">
+            <div>
+              <h1 className="text-xl font-extrabold tracking-tight text-[#1E3D13]">
+                Quy tắc thưởng &amp; chuỗi ngày
+              </h1>
+              <p className="mt-0.5 text-xs font-normal text-[#64748B]">
+                Cài đặt thưởng hoàn thành ngày, mốc Streak và trừ xu nếu bỏ sót
+              </p>
+            </div>
+
+            <RewardRulesCard
+              rules={state.rewardRules}
+              onSave={updateRewardRules}
+              onNotice={showNotice}
+            />
+          </div>
+        )}
+
+        {/* ========================================================================
+         * MODULE 5: HỆ THỐNG & BẢO MẬT
          * ======================================================================== */}
         {view === "settings_system" && (
           <div className="space-y-4">
