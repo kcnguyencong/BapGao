@@ -34,6 +34,7 @@ export default function ChildTasksPage() {
     undoTaskWaitingApproval,
   } = useAppStore();
 
+  const [activeTaskTab, setActiveTaskTab] = useState<"trach_nhiem" | "kiem_them">("trach_nhiem");
   const [burstingTaskId, setBurstingTaskId] = useState<string | null>(null);
   const [recentSubmittedId, setRecentSubmittedId] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -108,6 +109,10 @@ export default function ChildTasksPage() {
   const earnTasks = sortTasksForQuestBoard(
     childTasks.filter((t) => t.type === "kiem_them")
   );
+  const responsibilityTodoCount = responsibilityTasks.filter(
+    (t) => t.status === "chua_lam"
+  ).length;
+  const earnTodoCount = earnTasks.filter((t) => t.status === "chua_lam").length;
 
   const totalCount = childTasks.length;
   const doneOrSubmittedCount = childTasks.filter(
@@ -395,69 +400,146 @@ export default function ChildTasksPage() {
           </div>
         )}
 
-        {/* Group 1: Việc trách nhiệm + Badge "Giữ chuỗi ngày" */}
-        <section aria-labelledby="tasks-responsibility">
-          <div className="mb-2.5 flex items-center gap-2 px-0.5">
-            <h2 id="tasks-responsibility" className="text-base font-bold text-[#1E3D13]">
-              Việc trách nhiệm
-            </h2>
-            <span className="inline-flex items-center gap-1 rounded-full bg-[#FFF1E6] px-2.5 py-0.5 text-xs font-medium text-[#EA580C]">
-              <Flame className="h-3 w-3" />
-              <span>Giữ chuỗi ngày</span>
-            </span>
-          </div>
+        {/* 2 Clear Segmented Tabs: Việc trách nhiệm | Việc kiếm thêm */}
+        <div
+          role="tablist"
+          aria-label="Phân loại nhiệm vụ"
+          className="grid grid-cols-2 gap-1.5 rounded-2xl border border-[#DCE8D3] bg-[#EBF2E5] p-1"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTaskTab === "trach_nhiem"}
+            onClick={() => setActiveTaskTab("trach_nhiem")}
+            className={`flex min-h-[44px] cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-2 text-sm transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[#46B11D]/60 ${
+              activeTaskTab === "trach_nhiem"
+                ? "bg-white font-bold text-[#1E3D13] shadow-xs ring-1 ring-[#EA580C]/20"
+                : "font-semibold text-[#4D6345] hover:text-[#1E3D13]"
+            }`}
+          >
+            <Flame
+              className={`h-4 w-4 shrink-0 ${
+                activeTaskTab === "trach_nhiem" ? "text-[#EA580C]" : "text-[#7A8C72]"
+              }`}
+            />
+            <span>Trách nhiệm</span>
+            {responsibilityTodoCount > 0 && (
+              <span
+                className={`inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-xs font-bold tabular-nums ${
+                  activeTaskTab === "trach_nhiem"
+                    ? "bg-[#FFF1E6] text-[#C2410C]"
+                    : "bg-white/80 text-[#4D6345]"
+                }`}
+              >
+                {responsibilityTodoCount}
+              </span>
+            )}
+          </button>
 
-          {responsibilityTasks.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-[#D6E2CE] bg-white/80 p-3.5 text-center text-xs font-normal text-[#64748B]">
-              Chưa có việc trách nhiệm nào cho {activeChild.name}.
-            </div>
-          ) : (
-            <div className="space-y-2.5">
-              {responsibilityTasks.map((task) => (
-                <TaskCard
-                  key={task.id}
-                  task={task}
-                  isBursting={burstingTaskId === task.id}
-                  justSubmitted={recentSubmittedId === task.id}
-                  onMarkDone={handleMarkDone}
-                  onUndoWaiting={undoTaskWaitingApproval}
-                />
-              ))}
-            </div>
-          )}
-        </section>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTaskTab === "kiem_them"}
+            onClick={() => setActiveTaskTab("kiem_them")}
+            className={`flex min-h-[44px] cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-2 text-sm transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[#46B11D]/60 ${
+              activeTaskTab === "kiem_them"
+                ? "bg-white font-bold text-[#1E3D13] shadow-xs ring-1 ring-[#46B11D]/25"
+                : "font-semibold text-[#4D6345] hover:text-[#1E3D13]"
+            }`}
+          >
+            <Coins
+              className={`h-4 w-4 shrink-0 ${
+                activeTaskTab === "kiem_them" ? "text-[#F59E0B]" : "text-[#7A8C72]"
+              }`}
+            />
+            <span>Kiếm thêm</span>
+            {earnTodoCount > 0 && (
+              <span
+                className={`inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-xs font-bold tabular-nums ${
+                  activeTaskTab === "kiem_them"
+                    ? "bg-[#FEF3C7] text-[#B45309]"
+                    : "bg-white/80 text-[#4D6345]"
+                }`}
+              >
+                {earnTodoCount}
+              </span>
+            )}
+          </button>
+        </div>
 
-        {/* Group 2: Việc kiếm thêm + Badge "Tích thêm xu" */}
-        <section aria-labelledby="tasks-earn">
-          <div className="mb-2.5 flex items-center gap-2 px-0.5">
-            <h2 id="tasks-earn" className="text-base font-bold text-[#1E3D13]">
-              Việc kiếm thêm
-            </h2>
-            <span className="inline-flex items-center gap-1 rounded-full bg-[#FEF3C7] px-2.5 py-0.5 text-xs font-medium text-[#B45309]">
-              <Coins className="h-3 w-3 text-[#F59E0B]" />
-              <span>Tích thêm xu</span>
-            </span>
-          </div>
+        {/* Active Tab Content */}
+        {activeTaskTab === "trach_nhiem" ? (
+          <section aria-label="Việc trách nhiệm" className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2 px-0.5">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FFF1E6] px-3 py-1 text-xs font-semibold text-[#C2410C]">
+                <Flame className="h-3.5 w-3.5 shrink-0" />
+                <span>Giữ chuỗi ngày chăm chỉ (không tính xu)</span>
+              </span>
+            </div>
 
-          {earnTasks.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-[#D6E2CE] bg-white/80 p-3.5 text-center text-xs font-normal text-[#64748B]">
-              Chưa có việc kiếm thêm nào cho {activeChild.name}.
+            {responsibilityTasks.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-[#D6E2CE] bg-white/80 p-4 text-center text-sm font-normal text-[#64748B]">
+                Chưa có việc trách nhiệm nào cho {activeChild.name}.
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {responsibilityTasks.map((task) => (
+                  <TaskCard
+                    key={task.id}
+                    task={task}
+                    isBursting={burstingTaskId === task.id}
+                    justSubmitted={recentSubmittedId === task.id}
+                    onMarkDone={handleMarkDone}
+                    onUndoWaiting={undoTaskWaitingApproval}
+                  />
+                ))}
+              </div>
+            )}
+
+            {responsibilityTasks.length > 0 &&
+              responsibilityTodoCount === 0 &&
+              earnTodoCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTaskTab("kiem_them")}
+                  className="flex min-h-[44px] w-full cursor-pointer items-center justify-between gap-2 rounded-2xl border border-[#F5DE9B] bg-[#FFFBEB] px-4 py-2.5 text-left text-xs font-semibold text-[#92400E] transition-colors hover:bg-[#FEF3C7]"
+                >
+                  <span>
+                    Xong hết việc trách nhiệm rồi! Làm thêm {earnTodoCount} việc kiếm xu nhé
+                  </span>
+                  <ArrowRight className="h-4 w-4 shrink-0 text-[#D97706]" />
+                </button>
+              )}
+          </section>
+        ) : (
+          <section aria-label="Việc kiếm thêm" className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2 px-0.5">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FEF3C7] px-3 py-1 text-xs font-semibold text-[#B45309]">
+                <Coins className="h-3.5 w-3.5 shrink-0 text-[#F59E0B]" />
+                <span>Hoàn thành để tích thêm xu đổi quà</span>
+              </span>
             </div>
-          ) : (
-            <div className="space-y-2.5">
-              {earnTasks.map((task) => (
-                <TaskCard
-                  key={task.id}
-                  task={task}
-                  isBursting={burstingTaskId === task.id}
-                  justSubmitted={recentSubmittedId === task.id}
-                  onMarkDone={handleMarkDone}
-                  onUndoWaiting={undoTaskWaitingApproval}
-                />
-              ))}
-            </div>
-          )}
-        </section>
+
+            {earnTasks.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-[#D6E2CE] bg-white/80 p-4 text-center text-sm font-normal text-[#64748B]">
+                Chưa có việc kiếm thêm nào cho {activeChild.name}.
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {earnTasks.map((task) => (
+                  <TaskCard
+                    key={task.id}
+                    task={task}
+                    isBursting={burstingTaskId === task.id}
+                    justSubmitted={recentSubmittedId === task.id}
+                    onMarkDone={handleMarkDone}
+                    onUndoWaiting={undoTaskWaitingApproval}
+                  />
+                ))}
+              </div>
+            )}
+          </section>
+        )}
       </main>
 
       {/* Cheerful Feedback Toast */}

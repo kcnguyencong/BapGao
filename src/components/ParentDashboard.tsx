@@ -99,6 +99,7 @@ export function ParentDashboard() {
   // Navigation view state (Overview vs Settings Menu vs 4 Sub-modules)
   const [view, setView] = useState<ParentView>("overview");
   const [selectedChildFilter, setSelectedChildFilter] = useState<string>("all");
+  const [taskModuleTab, setTaskModuleTab] = useState<"trach_nhiem" | "kiem_them">("trach_nhiem");
   const [deferredProposalIds, setDeferredProposalIds] = useState<string[]>([]);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -1134,49 +1135,90 @@ export function ParentDashboard() {
               </div>
             )}
 
-            {/* Group 2A: Việc trách nhiệm */}
-            <section className="space-y-2.5">
-              <div className="flex items-center justify-between">
-                <h2 className="text-sm font-bold text-[#1E3D13]">
-                  Việc trách nhiệm ({managedResponsibilityTasks.length})
-                </h2>
-                <span className="rounded-full bg-[#FFF1E6] px-2.5 py-0.5 text-[11px] font-semibold text-[#C2410C]">
-                  Giữ chuỗi ngày
-                </span>
-              </div>
+            {/* 2 Clear Tabs: Việc trách nhiệm | Việc kiếm thêm */}
+            <div
+              role="tablist"
+              aria-label="Loại việc nhà"
+              className="grid grid-cols-2 gap-1.5 rounded-2xl border border-[#DCE6D5] bg-[#EBF2E5] p-1"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={taskModuleTab === "trach_nhiem"}
+                onClick={() => setTaskModuleTab("trach_nhiem")}
+                className={`flex min-h-[42px] cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-2 text-xs transition-all ${
+                  taskModuleTab === "trach_nhiem"
+                    ? "bg-white font-bold text-[#1E3D13] shadow-xs ring-1 ring-[#EA580C]/20"
+                    : "font-semibold text-[#4D6345] hover:text-[#1E3D13]"
+                }`}
+              >
+                <Flame
+                  className={`h-3.5 w-3.5 shrink-0 ${
+                    taskModuleTab === "trach_nhiem" ? "text-[#EA580C]" : "text-[#7A8C72]"
+                  }`}
+                />
+                <span>Trách nhiệm ({managedResponsibilityTasks.length})</span>
+              </button>
 
-              {managedResponsibilityTasks.length === 0 ? (
-                <p className="rounded-2xl border border-dashed border-[#D6E2CE] bg-white/75 p-4 text-center text-xs text-[#64748B]">
-                  Chưa có việc trách nhiệm nào.
-                </p>
-              ) : (
-                <div className="space-y-2.5">
-                  {managedResponsibilityTasks.map(renderManagedTaskCard)}
+              <button
+                type="button"
+                role="tab"
+                aria-selected={taskModuleTab === "kiem_them"}
+                onClick={() => setTaskModuleTab("kiem_them")}
+                className={`flex min-h-[42px] cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-2 text-xs transition-all ${
+                  taskModuleTab === "kiem_them"
+                    ? "bg-white font-bold text-[#1E3D13] shadow-xs ring-1 ring-[#46B11D]/25"
+                    : "font-semibold text-[#4D6345] hover:text-[#1E3D13]"
+                }`}
+              >
+                <Coins
+                  className={`h-3.5 w-3.5 shrink-0 ${
+                    taskModuleTab === "kiem_them" ? "text-[#F59E0B]" : "text-[#7A8C72]"
+                  }`}
+                />
+                <span>Kiếm thêm ({managedEarnTasks.length})</span>
+              </button>
+            </div>
+
+            {taskModuleTab === "trach_nhiem" ? (
+              <section className="space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-[#FFF1E6] px-2.5 py-0.5 text-[11px] font-semibold text-[#C2410C]">
+                    <Flame className="h-3 w-3" />
+                    <span>Giữ chuỗi ngày (0 xu)</span>
+                  </span>
                 </div>
-              )}
-            </section>
 
-            {/* Group 2B: Việc kiếm thêm */}
-            <section className="space-y-2.5 pt-1">
-              <div className="flex items-center justify-between">
-                <h2 className="text-sm font-bold text-[#1E3D13]">
-                  Việc kiếm thêm ({managedEarnTasks.length})
-                </h2>
-                <span className="rounded-full bg-[#FEF3C7] px-2.5 py-0.5 text-[11px] font-semibold text-[#B45309]">
-                  Thưởng xu
-                </span>
-              </div>
-
-              {managedEarnTasks.length === 0 ? (
-                <p className="rounded-2xl border border-dashed border-[#D6E2CE] bg-white/75 p-4 text-center text-xs text-[#64748B]">
-                  Chưa có việc kiếm thêm nào.
-                </p>
-              ) : (
-                <div className="space-y-2.5">
-                  {managedEarnTasks.map(renderManagedTaskCard)}
+                {managedResponsibilityTasks.length === 0 ? (
+                  <p className="rounded-2xl border border-dashed border-[#D6E2CE] bg-white/75 p-4 text-center text-xs text-[#64748B]">
+                    Chưa có việc trách nhiệm nào.
+                  </p>
+                ) : (
+                  <div className="space-y-2.5">
+                    {managedResponsibilityTasks.map(renderManagedTaskCard)}
+                  </div>
+                )}
+              </section>
+            ) : (
+              <section className="space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-[#FEF3C7] px-2.5 py-0.5 text-[11px] font-semibold text-[#B45309]">
+                    <Coins className="h-3 w-3 text-[#F59E0B]" />
+                    <span>Làm thêm để thưởng xu</span>
+                  </span>
                 </div>
-              )}
-            </section>
+
+                {managedEarnTasks.length === 0 ? (
+                  <p className="rounded-2xl border border-dashed border-[#D6E2CE] bg-white/75 p-4 text-center text-xs text-[#64748B]">
+                    Chưa có việc kiếm thêm nào.
+                  </p>
+                ) : (
+                  <div className="space-y-2.5">
+                    {managedEarnTasks.map(renderManagedTaskCard)}
+                  </div>
+                )}
+              </section>
+            )}
           </div>
         )}
 
@@ -1754,6 +1796,7 @@ export function ParentDashboard() {
         editingTask={editingTask}
         childrenList={state.children}
         defaultChildId={childFilterId}
+        defaultType={taskModuleTab}
         onClose={() => setTaskModalOpen(false)}
         onSave={(payload) => {
           if (payload.editingId) {

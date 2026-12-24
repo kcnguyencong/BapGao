@@ -246,6 +246,7 @@ interface TaskFormModalProps {
   editingTask: TaskItem | null;
   childrenList: ChildProfile[];
   defaultChildId: string | null;
+  defaultType?: TaskType;
   onClose: () => void;
   onSave: (payload: {
     editingId: string | null;
@@ -262,6 +263,7 @@ export function TaskFormModal({
   editingTask,
   childrenList,
   defaultChildId,
+  defaultType = "kiem_them",
   onClose,
   onSave,
 }: TaskFormModalProps) {
@@ -287,11 +289,11 @@ export function TaskFormModal({
         : childrenList.map((c) => c.id);
       setChildIds(initial);
       setTitle("");
-      setType("kiem_them");
+      setType(defaultType);
       setRewardStr("5");
       setFrequency("hang_ngay");
     }
-  }, [isOpen, editingTask, defaultChildId, childrenList]);
+  }, [isOpen, editingTask, defaultChildId, defaultType, childrenList]);
 
   const toggleChild = (id: string) => {
     if (editingTask) {
