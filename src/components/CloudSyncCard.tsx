@@ -3,15 +3,17 @@
 import React, { useState } from "react";
 import {
   Check,
+  ChevronDown,
   Cloud,
   CloudOff,
   Copy,
   Link2,
   Loader2,
   RefreshCw,
-  Smartphone,
+  UploadCloud,
   Unlink,
 } from "lucide-react";
+import { APP_CONFIG } from "@/lib/appConfig";
 import { useAppStore } from "@/context/AppStoreContext";
 import { buildFamilyInviteUrl, normalizeFamilyCode } from "@/lib/cloudSync";
 import { formatHistoryDate } from "@/lib/utils";
@@ -31,15 +33,22 @@ export function CloudSyncCard({ onNotice }: CloudSyncCardProps) {
     createFamilySync,
     joinFamilySync,
     disconnectFamilySync,
+    enableDefaultFamilySync,
+    forcePushToCloud,
     syncNow,
   } = useAppStore();
 
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const [customCreateCode, setCustomCreateCode] = useState("");
   const [joinCodeInput, setJoinCodeInput] = useState("");
-  const [busyAction, setBusyAction] = useState<"create" | "join" | "sync" | null>(null);
+  const [busyAction, setBusyAction] = useState<
+    "create" | "join" | "sync" | "push" | null
+  >(null);
   const [localError, setLocalError] = useState<string | null>(null);
   const [copiedType, setCopiedType] = useState<"code" | "link" | null>(null);
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
+
+  const isDefaultFamily = familyCode === APP_CONFIG.defaultFamilyCode;
 
   const showCopied = (type: "code" | "link", msg: string) => {
     setCopiedType(type);
@@ -52,7 +61,6 @@ export function CloudSyncCard({ onNotice }: CloudSyncCardProps) {
       await navigator.clipboard.writeText(text);
       showCopied(type, msg);
     } catch {
-      // Fallback for older iOS WebViews
       try {
         const area = document.createElement("textarea");
         area.value = text;
@@ -80,14 +88,15 @@ export function CloudSyncCard({ onNotice }: CloudSyncCardProps) {
       return;
     }
     setCustomCreateCode("");
-    onNotice?.(`Đã bật đồng bộ gia đình! Mã của nhà mình là ${res.code}.`);
+    setShowAdvanced(false);
+    onNotice?.(`Đã chuyển sang mã gia đình riêng: ${res.code}.`);
   };
 
   const handleJoin = async (e: React.FormEvent) => {
     e.preventDefault();
     setLocalError(null);
     if (!joinCodeInput.trim()) {
-      setLocalError("Vui lòng nhập mã gia đình từ máy chính.");
+      setLocalError("Vui lòng nhập mã gia đình cần kết nối.");
       return;
     }
     setBusyAction("join");
@@ -98,6 +107,7 @@ export function CloudSyncCard({ onNotice }: CloudSyncCardProps) {
       return;
     }
     setJoinCodeInput("");
+    setShowAdvanced(false);
     onNotice?.(`Đã kết nối và tải dữ liệu gia đình ${res.code}!`);
   };
 
@@ -113,8 +123,26 @@ export function CloudSyncCard({ onNotice }: CloudSyncCardProps) {
     onNotice?.("Đã đồng bộ dữ liệu mới nhất!");
   };
 
+  const handleForcePush = async () => {
+    setLocalError(null);
+    setBusyAction("push");
+    const res = await forcePushToCloud();
+    setBusyAction(null);
+    if (!res.ok) {
+      setLocalError(res.error || "Không thể đẩy dữ liệu lên đám mây.");
+      return;
+    }
+    onNotice?.("Đã ghi đè dữ liệu từ máy này lên đám mây!");
+  };
+
   const statusBadge = (() => {
     switch (syncStatus) {
+      case "checking":
+        return {
+          text: "Đang kiểm tra",
+          cls: "bg-[#F1F6EB] text-[#64748B]",
+          dot: "bg-[#94A3B8] animate-pulse",
+        };
       case "synced":
         return {
           text: "Đã đồng bộ",
@@ -140,12 +168,6 @@ export function CloudSyncCard({ onNotice }: CloudSyncCardProps) {
           cls: "bg-red-50 text-red-700",
           dot: "bg-red-500",
         };
-      case "checking":
-        return {
-          text: "Đang kiểm tra",
-          cls: "bg-[#F1F6EB] text-[#64748B]",
-          dot: "bg-[#94A3B8] animate-pulse",
-        };
       case "not_configured":
         return {
           text: "Chưa nối DB",
@@ -154,7 +176,7 @@ export function CloudSyncCard({ onNotice }: CloudSyncCardProps) {
         };
       default:
         return {
-          text: "Chưa bật",
+          text: "Đang tạm tắt",
           cls: "bg-[#F1F6EB] text-[#64748B]",
           dot: "bg-[#94A3B8]",
         };
@@ -183,7 +205,7 @@ export function CloudSyncCard({ onNotice }: CloudSyncCardProps) {
               Đồng bộ thiết bị
             </h2>
             <p className="text-xs font-normal text-[#64748B]">
-              Điện thoại &amp; laptop dùng chung dữ liệu tự động
+              Mở link ở bất kỳ máy nào cũng tự đồng bộ
             </p>
           </div>
         </div>
@@ -196,7 +218,7 @@ export function CloudSyncCard({ onNotice }: CloudSyncCardProps) {
         </span>
       </div>
 
-      {/* Case 1: Checking or Vercel DB not connected yet */}
+      {/* Case 1: Checking DB connection */}
       {syncStatus === "checking" && (
         <div className="mt-3.5 flex items-center gap-2 rounded-2xl border border-[#E5ECE0] bg-[#FAFDF8] p-3.5 text-xs text-[#64748B]">
           <Loader2 className="h-4 w-4 animate-spin text-[#46B11D]" />
@@ -204,6 +226,7 @@ export function CloudSyncCard({ onNotice }: CloudSyncCardProps) {
         </div>
       )}
 
+      {/* Case 2: Vercel DB not connected yet */}
       {!isCloudConfigured && syncStatus !== "checking" && (
         <div className="mt-3.5 rounded-2xl border border-[#E5ECE0] bg-[#FAFDF8] p-3.5 text-xs text-[#4D6345]">
           <p className="font-semibold text-[#1E3D13]">
@@ -223,95 +246,48 @@ export function CloudSyncCard({ onNotice }: CloudSyncCardProps) {
             </li>
             <li>
               Bấm <span className="font-semibold text-[#1E3D13]">Redeploy</span> trên
-              Vercel — app tự tạo bảng, không cần chạy SQL hay copy key thủ công!
+              Vercel — mở web ở bất kỳ điện thoại hay laptop nào là tự đồng bộ ngay!
             </li>
           </ol>
         </div>
       )}
 
-      {/* Case 2: Configured, not yet connected to a family code */}
+      {/* Case 3: Configured, user manually paused sync */}
       {isCloudConfigured && !familyCode && (
-        <div className="mt-3.5 space-y-3.5">
-          <form
-            onSubmit={handleCreate}
-            className="space-y-2.5 rounded-2xl border border-[#E5ECE0] bg-[#FAFDF8] p-3"
+        <div className="mt-3.5 space-y-2.5 rounded-2xl border border-[#E5ECE0] bg-[#FAFDF8] p-3.5">
+          <p className="text-xs text-[#4D6345]">
+            Đồng bộ tự động đang tạm tắt trên máy này. Bấm nút dưới để bật lại chế độ dùng
+            chung cho cả nhà.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              enableDefaultFamilySync();
+              onNotice?.("Đã bật lại đồng bộ tự động cho cả nhà!");
+            }}
+            className="flex min-h-[42px] w-full cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-[#46B11D] px-4 text-xs font-bold text-white shadow-[0_3px_0_0_#2F8211] transition-all hover:bg-[#3A9616] active:translate-y-[1px]"
           >
-            <p className="text-xs font-semibold text-[#1E3D13]">
-              Cách 1: Bật đồng bộ từ máy này (máy chính)
-            </p>
-            <p className="text-[11px] font-normal text-[#64748B]">
-              Đẩy toàn bộ hồ sơ, việc nhà và xu hiện tại lên đám mây dưới 1 Mã gia đình.
-            </p>
-            <input
-              type="text"
-              value={customCreateCode}
-              onChange={(e) =>
-                setCustomCreateCode(normalizeFamilyCode(e.target.value))
-              }
-              placeholder="Tên mã tùy chọn (để trống để tự tạo, VD: NHAGAO)"
-              maxLength={32}
-              className="min-h-[40px] w-full rounded-xl border border-[#D4E0CC] bg-white px-3 text-xs font-semibold tracking-wider text-[#1E3D13] placeholder:font-normal placeholder:tracking-normal focus:border-[#46B11D] focus:outline-none"
-            />
-            <button
-              type="submit"
-              disabled={busyAction !== null}
-              className="flex min-h-[42px] w-full cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-[#46B11D] px-4 text-xs font-bold text-white shadow-[0_3px_0_0_#2F8211] transition-all hover:bg-[#3A9616] active:translate-y-[1px] disabled:opacity-60"
-            >
-              {busyAction === "create" ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Cloud className="h-4 w-4 shrink-0" />
-              )}
-              <span>Tạo mã &amp; Bật đồng bộ</span>
-            </button>
-          </form>
-
-          <form
-            onSubmit={handleJoin}
-            className="space-y-2.5 rounded-2xl border border-[#E5ECE0] bg-white p-3"
-          >
-            <p className="flex items-center gap-1.5 text-xs font-semibold text-[#1E3D13]">
-              <Smartphone className="h-3.5 w-3.5 text-[#46B11D]" />
-              <span>Cách 2: Kết nối máy này với mã đã có</span>
-            </p>
-            <div className="flex gap-2">
-              <input
-                type="text"
-                value={joinCodeInput}
-                onChange={(e) =>
-                  setJoinCodeInput(normalizeFamilyCode(e.target.value))
-                }
-                placeholder="Nhập mã, VD: GAO-4829"
-                maxLength={32}
-                className="min-h-[42px] min-w-0 flex-1 rounded-xl border border-[#D4E0CC] bg-[#FAFDF8] px-3 text-sm font-bold tracking-wider uppercase text-[#1E3D13] placeholder:text-xs placeholder:font-normal placeholder:tracking-normal placeholder:normal-case focus:border-[#46B11D] focus:outline-none"
-              />
-              <button
-                type="submit"
-                disabled={busyAction !== null}
-                className="inline-flex min-h-[42px] shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-[#1E3D13] px-4 text-xs font-bold text-white transition-all hover:bg-[#29501B] disabled:opacity-60"
-              >
-                {busyAction === "join" ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <span>Kết nối</span>
-                )}
-              </button>
-            </div>
-          </form>
+            <Cloud className="h-4 w-4 shrink-0" />
+            <span>Bật lại đồng bộ tự động</span>
+          </button>
         </div>
       )}
 
-      {/* Case 3: Connected to a family code */}
+      {/* Case 4: Configured & Auto-synced! */}
       {isCloudConfigured && familyCode && (
         <div className="mt-3.5 space-y-3">
           <div className="rounded-2xl border border-[#CBE5B9] bg-[#F4FAF0] p-3.5">
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
-                <p className="text-[11px] font-medium text-[#4D6345]">
-                  Mã gia đình đang đồng bộ
+                <p className="text-xs font-semibold text-[#1E3D13]">
+                  {isDefaultFamily
+                    ? "Đang đồng bộ tự động toàn gia đình"
+                    : `Đang đồng bộ nhóm riêng: ${familyCode}`}
                 </p>
-                <p className="mt-0.5 truncate text-xl font-extrabold tracking-wider tabular-nums text-[#1E3D13]">
-                  {familyCode}
+                <p className="mt-0.5 text-[11px] font-normal text-[#4D6345]">
+                  {isDefaultFamily
+                    ? "Mở link web trên điện thoại hay laptop là tự cập nhật chung, không cần nhập mã."
+                    : `Kho lưu trữ: ${cloudProviderLabel}`}
                 </p>
               </div>
               <button
@@ -332,95 +308,173 @@ export function CloudSyncCard({ onNotice }: CloudSyncCardProps) {
             </div>
 
             {lastSyncedAt && (
-              <p className="mt-1.5 text-[11px] font-normal text-[#64748B]">
+              <p className="mt-2 text-[11px] font-normal text-[#64748B]">
                 Cập nhật gần nhất: {formatHistoryDate(lastSyncedAt)} ({cloudProviderLabel})
               </p>
             )}
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
+          {/* Collapsible Advanced Options */}
+          <div className="border-t border-[#EEF3EA] pt-2">
             <button
               type="button"
-              onClick={() =>
-                void copyText(
-                  familyCode,
-                  "code",
-                  `Đã sao chép mã gia đình ${familyCode}!`
-                )
-              }
-              className="flex min-h-[42px] cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-[#D4E0CC] bg-white px-3 text-xs font-semibold text-[#1E3D13] transition-colors hover:bg-[#F7F9F4]"
+              onClick={() => setShowAdvanced((v) => !v)}
+              className="flex w-full cursor-pointer items-center justify-between py-1 text-xs font-medium text-[#64748B] hover:text-[#1E3D13]"
             >
-              {copiedType === "code" ? (
-                <Check className="h-3.5 w-3.5 shrink-0 text-[#46B11D]" />
-              ) : (
-                <Copy className="h-3.5 w-3.5 shrink-0" />
-              )}
-              <span>{copiedType === "code" ? "Đã chép mã" : "Sao chép mã"}</span>
+              <span>Tùy chọn nâng cao (mã nhóm / ghi đè cloud)</span>
+              <ChevronDown
+                className={`h-4 w-4 transition-transform ${showAdvanced ? "rotate-180" : ""}`}
+              />
             </button>
 
-            <button
-              type="button"
-              onClick={() =>
-                void copyText(
-                  buildFamilyInviteUrl(familyCode),
-                  "link",
-                  "Đã sao chép link mời! Gửi qua Zalo để máy kia mở 1 chạm."
-                )
-              }
-              className="flex min-h-[42px] cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-[#1E3D13] px-3 text-xs font-bold text-white transition-colors hover:bg-[#29501B]"
-            >
-              {copiedType === "link" ? (
-                <Check className="h-3.5 w-3.5 shrink-0 text-[#86EFAC]" />
-              ) : (
-                <Link2 className="h-3.5 w-3.5 shrink-0" />
-              )}
-              <span>
-                {copiedType === "link" ? "Đã chép link" : "Sao chép link mời"}
-              </span>
-            </button>
-          </div>
+            {showAdvanced && (
+              <div className="mt-2.5 space-y-3 rounded-2xl border border-[#E5ECE0] bg-[#FAFDF8] p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-medium text-[#64748B]">
+                      Mã nhóm hiện tại
+                    </p>
+                    <p className="truncate text-sm font-bold tracking-wider text-[#1E3D13]">
+                      {familyCode}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void copyText(
+                          familyCode,
+                          "code",
+                          `Đã sao chép mã ${familyCode}!`
+                        )
+                      }
+                      className="inline-flex min-h-[34px] cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg border border-[#D4E0CC] bg-white px-2.5 text-[11px] font-semibold text-[#1E3D13] hover:bg-[#F1F6EB]"
+                    >
+                      {copiedType === "code" ? (
+                        <Check className="h-3.5 w-3.5 text-[#46B11D]" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5" />
+                      )}
+                      <span>Chép mã</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void copyText(
+                          buildFamilyInviteUrl(familyCode),
+                          "link",
+                          "Đã sao chép link mời!"
+                        )
+                      }
+                      className="inline-flex min-h-[34px] cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg bg-[#1E3D13] px-2.5 text-[11px] font-semibold text-white hover:bg-[#29501B]"
+                    >
+                      {copiedType === "link" ? (
+                        <Check className="h-3.5 w-3.5 text-[#86EFAC]" />
+                      ) : (
+                        <Link2 className="h-3.5 w-3.5" />
+                      )}
+                      <span>Chép link</span>
+                    </button>
+                  </div>
+                </div>
 
-          <p className="text-[11px] leading-relaxed text-[#64748B]">
-            Gửi <strong>link mời</strong> qua Zalo sang điện thoại/iPad kia, chạm mở là tự
-            động đồng bộ luôn không cần gõ mã.
-          </p>
+                {/* Force push local data to cloud */}
+                <button
+                  type="button"
+                  onClick={handleForcePush}
+                  disabled={busyAction !== null}
+                  className="flex min-h-[38px] w-full cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-[#D4E0CC] bg-white px-3 text-xs font-semibold text-[#1E3D13] hover:bg-[#EBF7E3] disabled:opacity-60"
+                >
+                  {busyAction === "push" ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <UploadCloud className="h-3.5 w-3.5 text-[#46B11D]" />
+                  )}
+                  <span>Đẩy dữ liệu máy này ghi đè lên Cloud</span>
+                </button>
 
-          <div className="border-t border-[#EEF3EA] pt-2.5">
-            {confirmDisconnect ? (
-              <div className="flex items-center justify-between gap-2 rounded-2xl bg-amber-50 px-3 py-2">
-                <span className="text-xs font-medium text-amber-900">
-                  Ngắt đồng bộ máy này? (Dữ liệu trên máy vẫn được giữ nguyên)
-                </span>
-                <div className="flex shrink-0 gap-1.5">
+                {/* Switch to another family code */}
+                <form onSubmit={handleJoin} className="flex gap-1.5">
+                  <input
+                    type="text"
+                    value={joinCodeInput}
+                    onChange={(e) =>
+                      setJoinCodeInput(normalizeFamilyCode(e.target.value))
+                    }
+                    placeholder="Nhập mã khác để chuyển nhóm..."
+                    maxLength={32}
+                    className="min-h-[38px] min-w-0 flex-1 rounded-xl border border-[#D4E0CC] bg-white px-3 text-xs font-semibold uppercase text-[#1E3D13] placeholder:font-normal placeholder:normal-case focus:border-[#46B11D] focus:outline-none"
+                  />
                   <button
-                    type="button"
-                    onClick={() => {
-                      disconnectFamilySync();
-                      setConfirmDisconnect(false);
-                      onNotice?.("Đã ngắt đồng bộ đám mây trên máy này.");
-                    }}
-                    className="min-h-[32px] cursor-pointer whitespace-nowrap rounded-lg bg-amber-600 px-2.5 text-xs font-bold text-white"
+                    type="submit"
+                    disabled={busyAction !== null}
+                    className="inline-flex min-h-[38px] shrink-0 cursor-pointer items-center whitespace-nowrap rounded-xl bg-[#1E3D13] px-3 text-xs font-bold text-white hover:bg-[#29501B] disabled:opacity-60"
                   >
-                    Ngắt
+                    Đổi mã
                   </button>
+                </form>
+
+                <form onSubmit={handleCreate} className="flex gap-1.5">
+                  <input
+                    type="text"
+                    value={customCreateCode}
+                    onChange={(e) =>
+                      setCustomCreateCode(normalizeFamilyCode(e.target.value))
+                    }
+                    placeholder="Tạo mã riêng mới (VD: NHABAP)..."
+                    maxLength={32}
+                    className="min-h-[38px] min-w-0 flex-1 rounded-xl border border-[#D4E0CC] bg-white px-3 text-xs font-semibold uppercase text-[#1E3D13] placeholder:font-normal placeholder:normal-case focus:border-[#46B11D] focus:outline-none"
+                  />
                   <button
-                    type="button"
-                    onClick={() => setConfirmDisconnect(false)}
-                    className="min-h-[32px] cursor-pointer whitespace-nowrap rounded-lg bg-white px-2.5 text-xs font-medium text-stone-700"
+                    type="submit"
+                    disabled={busyAction !== null}
+                    className="inline-flex min-h-[38px] shrink-0 cursor-pointer items-center whitespace-nowrap rounded-xl bg-[#46B11D] px-3 text-xs font-bold text-white hover:bg-[#3A9616] disabled:opacity-60"
                   >
-                    Hủy
+                    Tạo mới
                   </button>
+                </form>
+
+                {/* Disconnect toggle */}
+                <div className="border-t border-[#E5ECE0] pt-2">
+                  {confirmDisconnect ? (
+                    <div className="flex items-center justify-between gap-2 rounded-xl bg-amber-50 px-3 py-2">
+                      <span className="text-[11px] font-medium text-amber-900">
+                        Tạm tắt đồng bộ trên máy này?
+                      </span>
+                      <div className="flex shrink-0 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            disconnectFamilySync();
+                            setConfirmDisconnect(false);
+                            setShowAdvanced(false);
+                            onNotice?.("Đã tạm tắt đồng bộ trên máy này.");
+                          }}
+                          className="min-h-[30px] cursor-pointer whitespace-nowrap rounded-lg bg-amber-600 px-2.5 text-[11px] font-bold text-white"
+                        >
+                          Tắt
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDisconnect(false)}
+                          className="min-h-[30px] cursor-pointer whitespace-nowrap rounded-lg bg-white px-2.5 text-[11px] font-medium text-stone-700"
+                        >
+                          Hủy
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDisconnect(true)}
+                      className="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 py-1 text-[11px] font-medium text-[#64748B] hover:text-red-600"
+                    >
+                      <Unlink className="h-3.5 w-3.5" />
+                      <span>Tạm tắt đồng bộ trên máy này</span>
+                    </button>
+                  )}
                 </div>
               </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setConfirmDisconnect(true)}
-                className="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 py-1 text-xs font-medium text-[#64748B] hover:text-red-600"
-              >
-                <Unlink className="h-3.5 w-3.5" />
-                <span>Ngắt đồng bộ trên máy này</span>
-              </button>
             )}
           </div>
         </div>

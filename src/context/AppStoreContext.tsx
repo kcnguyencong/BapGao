@@ -16,6 +16,7 @@ import {
   fetchFamilyRow,
   generateFamilyCode,
   getOrCreateClientId,
+  isManualLocalOnly,
   loadLastSyncedAt,
   loadPendingSyncFlag,
   loadSavedFamilyCode,
@@ -142,6 +143,8 @@ interface AppStoreContextValue {
     rawCode: string
   ) => Promise<{ ok: boolean; code?: string; error?: string }>;
   disconnectFamilySync: () => void;
+  enableDefaultFamilySync: () => void;
+  forcePushToCloud: () => Promise<{ ok: boolean; error?: string }>;
   syncNow: () => Promise<{ ok: boolean; error?: string }>;
 }
 
@@ -316,6 +319,11 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
         setCloudBanner(`Đã kết nối đồng bộ gia đình ${targetCode}!`);
       } else if (savedCode) {
         setFamilyCode(savedCode);
+      } else if (!isManualLocalOnly()) {
+        // Zero-setup single-family auto-sync: automatically connect every device to default family code
+        const defaultCode = APP_CONFIG.defaultFamilyCode;
+        saveFamilyCode(defaultCode);
+        setFamilyCode(defaultCode);
       } else {
         setSyncStatus("local_only");
       }
@@ -591,12 +599,50 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     if (pushTimerRef.current) {
       clearTimeout(pushTimerRef.current);
     }
-    saveFamilyCode(null);
+    saveFamilyCode(null, true);
     savePendingSyncFlag(false);
     setFamilyCode(null);
     setSyncStatus(isCloudConfigured ? "local_only" : "not_configured");
     setSyncError(null);
   }, [isCloudConfigured]);
+
+  const enableDefaultFamilySync = useCallback(() => {
+    if (!isCloudConfigured) return;
+    const defaultCode = APP_CONFIG.defaultFamilyCode;
+    saveFamilyCode(defaultCode);
+    setSyncError(null);
+    setFamilyCode(defaultCode);
+  }, [isCloudConfigured]);
+
+  const forcePushToCloud = useCallback(async (): Promise<{ ok: boolean; error?: string }> => {
+    const targetCode = familyCode || APP_CONFIG.defaultFamilyCode;
+    if (!isCloudConfigured) {
+      return { ok: false, error: "Chưa kết nối database trên Vercel Storage." };
+    }
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      setSyncStatus("offline");
+      return { ok: false, error: "Thiết bị đang ngoại tuyến (không có mạng)." };
+    }
+    setSyncStatus("syncing");
+    setSyncError(null);
+    const pushRes = await pushFamilyState(targetCode, stateRef.current, clientIdRef.current);
+    if (pushRes.error || !pushRes.updatedAt) {
+      setSyncStatus("error");
+      setSyncError(pushRes.error || "Không thể đẩy dữ liệu lên máy chủ.");
+      return { ok: false, error: pushRes.error };
+    }
+    lastAppliedRemoteAtRef.current = pushRes.updatedAt;
+    saveFamilyCode(targetCode);
+    savePendingSyncFlag(false);
+    saveLastSyncedAt(pushRes.updatedAt);
+    setLastSyncedAt(pushRes.updatedAt);
+    setSyncStatus("synced");
+    if (familyCode !== targetCode) {
+      skipNextAutoSyncRef.current = true;
+      setFamilyCode(targetCode);
+    }
+    return { ok: true };
+  }, [isCloudConfigured, familyCode]);
 
   const syncNow = useCallback(async (): Promise<{ ok: boolean; error?: string }> => {
     if (!isCloudConfigured || !familyCode) {
@@ -1555,6 +1601,8 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
         createFamilySync,
         joinFamilySync,
         disconnectFamilySync,
+        enableDefaultFamilySync,
+        forcePushToCloud,
         syncNow,
       }}
     >

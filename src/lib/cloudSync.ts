@@ -87,11 +87,22 @@ export function getOrCreateClientId(): string {
   }
 }
 
+const LOCAL_ONLY_SENTINEL = "__LOCAL_ONLY__";
+
+export function isManualLocalOnly(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem(APP_CONFIG.familyCodeKey) === LOCAL_ONLY_SENTINEL;
+  } catch {
+    return false;
+  }
+}
+
 export function loadSavedFamilyCode(): string | null {
   if (typeof window === "undefined") return null;
   try {
     const raw = window.localStorage.getItem(APP_CONFIG.familyCodeKey);
-    if (!raw) return null;
+    if (!raw || raw === LOCAL_ONLY_SENTINEL) return null;
     const check = validateFamilyCode(raw);
     return check.ok ? check.normalized : null;
   } catch {
@@ -99,11 +110,15 @@ export function loadSavedFamilyCode(): string | null {
   }
 }
 
-export function saveFamilyCode(code: string | null): void {
+export function saveFamilyCode(code: string | null, markLocalOnly = false): void {
   if (typeof window === "undefined") return;
   try {
     if (!code) {
-      window.localStorage.removeItem(APP_CONFIG.familyCodeKey);
+      if (markLocalOnly) {
+        window.localStorage.setItem(APP_CONFIG.familyCodeKey, LOCAL_ONLY_SENTINEL);
+      } else {
+        window.localStorage.removeItem(APP_CONFIG.familyCodeKey);
+      }
     } else {
       window.localStorage.setItem(APP_CONFIG.familyCodeKey, code);
     }
