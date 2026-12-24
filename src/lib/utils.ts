@@ -28,7 +28,7 @@ export function daysBetweenDateKeys(olderKey: string, newerKey: string): number 
 }
 
 export function isResponsibilityScheduledToday(task: TaskItem, now = new Date()): boolean {
-  if (task.type !== "trach_nhiem") return false;
+  if (task.type !== "trach_nhiem" || task.isHidden) return false;
   if (task.frequency === "hang_ngay") return true;
   if (task.frequency === "cuoi_tuan") {
     const day = now.getDay();

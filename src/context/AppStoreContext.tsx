@@ -103,6 +103,7 @@ interface AppStoreContextValue {
     input: Omit<TaskInput, "childId">
   ) => void;
   updateTask: (taskId: string, input: TaskInput) => void;
+  toggleTaskHidden: (taskId: string) => void;
   deleteTask: (taskId: string) => void;
   // Multi-goal Wishlist actions
   proposeGoal: (input: { childId: string; title: string; imageUrl: string }) => void;
@@ -1246,6 +1247,15 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     }));
   }, []);
 
+  const toggleTaskHidden = useCallback((taskId: string) => {
+    commitLocalState((prev) => ({
+      ...prev,
+      tasks: prev.tasks.map((t) =>
+        t.id === taskId ? { ...t, isHidden: !t.isHidden } : t
+      ),
+    }));
+  }, [commitLocalState]);
+
   const deleteTask = useCallback((taskId: string) => {
     commitLocalState((prev) => ({
       ...prev,
@@ -1603,6 +1613,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
         addTask,
         addTaskForChildren,
         updateTask,
+        toggleTaskHidden,
         deleteTask,
         proposeGoal,
         approveGoalProposal,

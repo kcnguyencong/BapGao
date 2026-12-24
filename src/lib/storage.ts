@@ -161,6 +161,7 @@ export function normalizeAppState(raw: unknown): AppState | null {
             : 0,
         lastCompletedDate:
           typeof t.lastCompletedDate === "string" ? t.lastCompletedDate : undefined,
+        isHidden: Boolean(t.isHidden),
       }));
 
     const normalizedHistory = obj.history

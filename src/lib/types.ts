@@ -46,6 +46,7 @@ export interface TaskItem {
   status: TaskStatus;
   streak: number;
   lastCompletedDate?: string;
+  isHidden?: boolean;
 }
 
 export interface GoalItem {

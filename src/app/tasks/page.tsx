@@ -94,7 +94,9 @@ export default function ChildTasksPage() {
     );
   }
 
-  const childTasks = state.tasks.filter((t) => t.childId === activeChild.id);
+  const childTasks = state.tasks.filter(
+    (t) => t.childId === activeChild.id && !t.isHidden
+  );
   const childGoals = state.goals.filter((g) => g.childId === activeChild.id);
   const primaryGoal =
     childGoals.find((g) => g.status === "active" && g.isPrimary) ||

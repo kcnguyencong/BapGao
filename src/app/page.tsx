@@ -219,6 +219,85 @@ export default function ChildHomePage() {
     router.push("/parent");
   };
 
+  // Layer 2: Trigger 4-beat Deferred Celebration (~3.5s) ONLY when child taps the Gift Box (or parent test-celebrates)
+  const triggerCelebration = useCallback(
+    (overrideCoins?: number, overrideTaskCount?: number) => {
+      const targetChildId = activeChild.id;
+      const coins = overrideCoins !== undefined ? overrideCoins : unclaimedTotalCoins;
+      const taskCount = overrideTaskCount !== undefined ? overrideTaskCount : unclaimedCount;
+      const snapshot = {
+        totalCoins: coins,
+        taskCount,
+        childName: activeChild.name,
+      };
+
+      clearCelebrationTimers();
+      setPetSpeech(null);
+      setIsPetting(false);
+      setSparkles([]);
+      setCelebrationSnapshot(snapshot);
+
+      // Beat 1 (0–600ms): Gift shakes & pops open
+      setCelebrationPhase("shaking");
+
+      // Beat 2 (580ms): Flying golden coins arc to Coin Pill & Goal Bar
+      const tFly = setTimeout(() => {
+        setCelebrationPhase("flying");
+      }, 580);
+
+      // Coins land (~950ms): Claim rewards -> triggers smooth count-up + shimmer boost + Beat 3 Cheer!
+      const tClaimAndCheer = setTimeout(() => {
+        if (unclaimedCount > 0) {
+          claimUnclaimedRewards(targetChildId);
+        }
+        setGoalShimmerBoost(true);
+        setCelebrationPhase("cheering");
+      }, 980);
+
+      // Beat 4 (~2700ms): Soft landing back toward idle
+      const tSettle = setTimeout(() => {
+        setCelebrationPhase("settling");
+        setGoalShimmerBoost(false);
+      }, 2700);
+
+      // Finish (~3500ms): Clean idle loop
+      const tDone = setTimeout(() => {
+        setCelebrationPhase("idle");
+        setCelebrationSnapshot(null);
+      }, 3500);
+
+      celebrationTimersRef.current = [tFly, tClaimAndCheer, tSettle, tDone];
+    },
+    [
+      activeChild.id,
+      activeChild.name,
+      claimUnclaimedRewards,
+      clearCelebrationTimers,
+      unclaimedCount,
+      unclaimedTotalCoins,
+    ]
+  );
+
+  // Auto-run test celebration if triggered from Parent Settings ("Chạy thử ăn mừng")
+  useEffect(() => {
+    if (!isHydrated || celebrationPhase !== "idle") return;
+    try {
+      const testFlag = window.sessionStorage.getItem("mam_xu_test_celebrate");
+      if (testFlag === "1") {
+        window.sessionStorage.removeItem("mam_xu_test_celebrate");
+        const timer = setTimeout(() => {
+          triggerCelebration(
+            unclaimedTotalCoins > 0 ? unclaimedTotalCoins : 10,
+            unclaimedCount > 0 ? unclaimedCount : 1
+          );
+        }, 280);
+        return () => clearTimeout(timer);
+      }
+    } catch {
+      // Ignore sessionStorage errors
+    }
+  }, [isHydrated, celebrationPhase, triggerCelebration, unclaimedTotalCoins, unclaimedCount]);
+
   if (!isHydrated) {
     return (
       <div className="flex h-dvh flex-col justify-between bg-[#F7F9F4] px-4 pt-3 pb-4 safe-top">
@@ -238,7 +317,9 @@ export default function ChildHomePage() {
     );
   }
 
-  const childTasks = state.tasks.filter((t) => t.childId === activeChild.id);
+  const childTasks = state.tasks.filter(
+    (t) => t.childId === activeChild.id && !t.isHidden
+  );
   const childGoals = state.goals.filter((g) => g.childId === activeChild.id);
   const primaryGoal =
     childGoals.find((g) => g.status === "active" && g.isPrimary) ||
@@ -302,51 +383,9 @@ export default function ChildHomePage() {
     currentSpeech = "Cùng bắt đầu lại chuỗi mới nhé!";
   }
 
-  // Layer 2: Trigger 4-beat Deferred Celebration (~3.5s) ONLY when child taps the Gift Box
   const handleOpenGift = () => {
     if (celebrationPhase !== "idle" || unclaimedCount === 0) return;
-
-    const targetChildId = activeChild.id;
-    const snapshot = {
-      totalCoins: unclaimedTotalCoins,
-      taskCount: unclaimedCount,
-      childName: activeChild.name,
-    };
-
-    clearCelebrationTimers();
-    setPetSpeech(null);
-    setIsPetting(false);
-    setSparkles([]);
-    setCelebrationSnapshot(snapshot);
-
-    // Beat 1 (0–600ms): Gift shakes & pops open
-    setCelebrationPhase("shaking");
-
-    // Beat 2 (580ms): Flying golden coins arc to Coin Pill & Goal Bar
-    const tFly = setTimeout(() => {
-      setCelebrationPhase("flying");
-    }, 580);
-
-    // Coins land (~950ms): Claim rewards -> triggers smooth count-up + shimmer boost + Beat 3 Cheer!
-    const tClaimAndCheer = setTimeout(() => {
-      claimUnclaimedRewards(targetChildId);
-      setGoalShimmerBoost(true);
-      setCelebrationPhase("cheering");
-    }, 980);
-
-    // Beat 4 (~2700ms): Soft landing back toward idle
-    const tSettle = setTimeout(() => {
-      setCelebrationPhase("settling");
-      setGoalShimmerBoost(false);
-    }, 2700);
-
-    // Finish (~3500ms): Clean idle loop
-    const tDone = setTimeout(() => {
-      setCelebrationPhase("idle");
-      setCelebrationSnapshot(null);
-    }, 3500);
-
-    celebrationTimersRef.current = [tFly, tClaimAndCheer, tSettle, tDone];
+    triggerCelebration();
   };
 
   // Preserved Tap & Pet Interaction (safe no-op during active gift opening so zero jitter)
