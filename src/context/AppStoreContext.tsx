@@ -191,6 +191,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
   const pushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const skipNextAutoSyncRef = useRef<boolean>(false);
   const isFetchingRef = useRef<boolean>(false);
+  const localEditSeqRef = useRef<number>(0);
 
   useEffect(() => {
     stateRef.current = state;
@@ -199,6 +200,8 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
   // Wrap state updates that mutate shared family data (marks them for cloud push)
   const commitLocalState = useCallback(
     (updater: AppState | ((prev: AppState) => AppState)) => {
+      localEditSeqRef.current += 1;
+      savePendingSyncFlag(true);
       setState(updater);
       setLocalEditTick((n) => n + 1);
     },
@@ -361,7 +364,9 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     }
 
     const activeCode = familyCode;
+    const seqWhenScheduled = localEditSeqRef.current;
     pushTimerRef.current = setTimeout(() => {
+      pushTimerRef.current = null;
       void (async () => {
         const res = await pushFamilyState(activeCode, stateRef.current, clientIdRef.current);
         if (res.error || !res.updatedAt) {
@@ -371,17 +376,21 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
           return;
         }
         lastAppliedRemoteAtRef.current = res.updatedAt;
-        savePendingSyncFlag(false);
+        // Only clear pending flag if no newer local edits happened while this push was in-flight
+        if (localEditSeqRef.current === seqWhenScheduled) {
+          savePendingSyncFlag(false);
+          setSyncStatus("synced");
+        }
         saveLastSyncedAt(res.updatedAt);
         setLastSyncedAt(res.updatedAt);
-        setSyncStatus("synced");
         setSyncError(null);
       })();
-    }, 350);
+    }, 180);
 
     return () => {
       if (pushTimerRef.current) {
         clearTimeout(pushTimerRef.current);
+        pushTimerRef.current = null;
       }
     };
   }, [localEditTick, familyCode, isHydrated, isCloudConfigured]);
@@ -394,7 +403,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     const activeCode = familyCode;
 
     const performPullOrFlush = async (showConnecting = false, useDelta = false) => {
-      if (cancelled || isFetchingRef.current) return;
+      if (cancelled || isFetchingRef.current || pushTimerRef.current) return;
       if (typeof navigator !== "undefined" && !navigator.onLine) {
         setSyncStatus("offline");
         return;
@@ -408,22 +417,31 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
 
         // If this device had offline edits queued, push them first
         if (loadPendingSyncFlag()) {
+          const seqBeforePush = localEditSeqRef.current;
           const pushRes = await pushFamilyState(activeCode, stateRef.current, clientIdRef.current);
           if (cancelled) return;
           if (!pushRes.error && pushRes.updatedAt) {
             lastAppliedRemoteAtRef.current = pushRes.updatedAt;
-            savePendingSyncFlag(false);
+            if (localEditSeqRef.current === seqBeforePush) {
+              savePendingSyncFlag(false);
+              setSyncStatus("synced");
+            }
             saveLastSyncedAt(pushRes.updatedAt);
             setLastSyncedAt(pushRes.updatedAt);
-            setSyncStatus("synced");
             setSyncError(null);
             return;
           }
         }
 
+        const seqBeforeFetch = localEditSeqRef.current;
         const since = useDelta ? lastAppliedRemoteAtRef.current : null;
         const fetchRes = await fetchFamilyRow(activeCode, since);
         if (cancelled) return;
+
+        // Never overwrite local edits made while the fetch was in-flight
+        if (localEditSeqRef.current !== seqBeforeFetch || loadPendingSyncFlag()) {
+          return;
+        }
 
         if (fetchRes.error) {
           const offline = typeof navigator !== "undefined" && !navigator.onLine;
@@ -1515,16 +1533,28 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
 
   const changeParentPin = useCallback(
     (currentPin: string, newPin: string): { ok: boolean; error?: string } => {
-      if (currentPin !== state.parentPin) {
-        return { ok: false, error: "Mã PIN hiện tại chưa đúng." };
+      const expectedPin = stateRef.current.parentPin;
+      const cleanCurrent = currentPin.trim();
+      const cleanNew = newPin.trim();
+      if (cleanCurrent !== expectedPin) {
+        return {
+          ok: false,
+          error:
+            expectedPin === APP_CONFIG.defaultPin
+              ? `Mã PIN hiện tại chưa đúng (mặc định là ${APP_CONFIG.defaultPin}).`
+              : "Mã PIN hiện tại chưa đúng.",
+        };
       }
-      if (!/^\d{4}$/.test(newPin)) {
+      if (!/^\d{4}$/.test(cleanNew)) {
         return { ok: false, error: "Mã PIN mới phải gồm đúng 4 chữ số." };
       }
-      commitLocalState((prev) => ({ ...prev, parentPin: newPin }));
+      if (cleanNew === expectedPin) {
+        return { ok: false, error: "Mã PIN mới đang giống với mã PIN hiện tại." };
+      }
+      commitLocalState((prev) => ({ ...prev, parentPin: cleanNew }));
       return { ok: true };
     },
-    [state.parentPin]
+    [commitLocalState]
   );
 
   const exportStateJson = useCallback(() => {

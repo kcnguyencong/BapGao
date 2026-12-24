@@ -10,6 +10,8 @@ import {
   ClipboardCheck,
   Coins,
   Download,
+  Eye,
+  EyeOff,
   Gift,
   History,
   KeyRound,
@@ -139,6 +141,7 @@ export function ParentDashboard() {
   const [currentPinInput, setCurrentPinInput] = useState("");
   const [newPinInput, setNewPinInput] = useState("");
   const [confirmPinInput, setConfirmPinInput] = useState("");
+  const [showPinDigits, setShowPinDigits] = useState(false);
   const [pinFeedback, setPinFeedback] = useState<{ type: "ok" | "error"; text: string } | null>(
     null
   );
@@ -459,15 +462,29 @@ export function ParentDashboard() {
   const handleChangePin = (e: React.FormEvent) => {
     e.preventDefault();
     setPinFeedback(null);
-    if (!/^\d{4}$/.test(newPinInput)) {
+    const cur = currentPinInput.replace(/\D/g, "").slice(0, 4);
+    const next = newPinInput.replace(/\D/g, "").slice(0, 4);
+    const conf = confirmPinInput.replace(/\D/g, "").slice(0, 4);
+
+    if (cur.length !== 4) {
+      setPinFeedback({
+        type: "error",
+        text:
+          state.parentPin === APP_CONFIG.defaultPin
+            ? `Vui lòng nhập đủ 4 số PIN hiện tại (mặc định: ${APP_CONFIG.defaultPin}).`
+            : "Vui lòng nhập đủ 4 số mã PIN hiện tại.",
+      });
+      return;
+    }
+    if (!/^\d{4}$/.test(next)) {
       setPinFeedback({ type: "error", text: "Mã PIN mới phải gồm đúng 4 chữ số." });
       return;
     }
-    if (newPinInput !== confirmPinInput) {
+    if (next !== conf) {
       setPinFeedback({ type: "error", text: "Mã PIN nhập lại chưa khớp." });
       return;
     }
-    const res = changeParentPin(currentPinInput, newPinInput);
+    const res = changeParentPin(cur, next);
     if (!res.ok) {
       setPinFeedback({ type: "error", text: res.error || "Không thể đổi mã PIN." });
       return;
@@ -475,7 +492,8 @@ export function ParentDashboard() {
     setCurrentPinInput("");
     setNewPinInput("");
     setConfirmPinInput("");
-    setPinFeedback({ type: "ok", text: "Đã đổi mã PIN thành công!" });
+    setPinFeedback({ type: "ok", text: "Đã đổi mã PIN mới thành công!" });
+    showNotice("Đã đổi mã PIN Góc Bố Mẹ thành công!");
   };
 
   // --- Export / Import JSON ---
@@ -2204,7 +2222,39 @@ export function ParentDashboard() {
                 </button>
               </div>
 
-              <form onSubmit={handleChangePin} className="mt-4 space-y-2.5 border-t border-[#EEF3EA] pt-4">
+              <form
+                onSubmit={handleChangePin}
+                autoComplete="off"
+                className="mt-4 space-y-2.5 border-t border-[#EEF3EA] pt-4"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-semibold text-[#1E3D13]">
+                    Đổi mã PIN 4 số
+                    {state.parentPin === APP_CONFIG.defaultPin && (
+                      <span className="ml-1.5 font-normal text-[#64748B]">
+                        (mặc định: {APP_CONFIG.defaultPin})
+                      </span>
+                    )}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setShowPinDigits((v) => !v)}
+                    className="inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg px-2 py-1 text-[11px] font-medium text-[#4D6345] hover:bg-[#F1F6EB]"
+                  >
+                    {showPinDigits ? (
+                      <>
+                        <EyeOff className="h-3.5 w-3.5" />
+                        <span>Ẩn số</span>
+                      </>
+                    ) : (
+                      <>
+                        <Eye className="h-3.5 w-3.5" />
+                        <span>Hiện số</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+
                 <div className="grid grid-cols-3 gap-2">
                   <div>
                     <label
@@ -2215,13 +2265,21 @@ export function ParentDashboard() {
                     </label>
                     <input
                       id="pin-current"
-                      type="password"
+                      name="mamxu_pin_current"
+                      type={showPinDigits ? "text" : "password"}
                       inputMode="numeric"
+                      pattern="[0-9]*"
+                      autoComplete="off"
+                      data-lpignore="true"
+                      data-1p-ignore="true"
                       maxLength={4}
                       value={currentPinInput}
-                      onChange={(e) => setCurrentPinInput(e.target.value.replace(/\D/g, ""))}
-                      placeholder="••••"
-                      className="min-h-[42px] w-full rounded-xl border border-[#D4E0CC] px-3 text-center text-base font-semibold tracking-widest tabular-nums text-[#1E3D13] focus:border-[#46B11D] focus:outline-none"
+                      onChange={(e) => {
+                        setCurrentPinInput(e.target.value.replace(/\D/g, "").slice(0, 4));
+                        if (pinFeedback) setPinFeedback(null);
+                      }}
+                      placeholder={showPinDigits ? "1234" : "••••"}
+                      className="min-h-[42px] w-full rounded-xl border border-[#D4E0CC] px-2 text-center text-base font-semibold tracking-[0.2em] tabular-nums text-[#1E3D13] focus:border-[#46B11D] focus:outline-none"
                     />
                   </div>
                   <div>
@@ -2233,13 +2291,21 @@ export function ParentDashboard() {
                     </label>
                     <input
                       id="pin-new"
-                      type="password"
+                      name="mamxu_pin_new"
+                      type={showPinDigits ? "text" : "password"}
                       inputMode="numeric"
+                      pattern="[0-9]*"
+                      autoComplete="new-password"
+                      data-lpignore="true"
+                      data-1p-ignore="true"
                       maxLength={4}
                       value={newPinInput}
-                      onChange={(e) => setNewPinInput(e.target.value.replace(/\D/g, ""))}
-                      placeholder="••••"
-                      className="min-h-[42px] w-full rounded-xl border border-[#D4E0CC] px-3 text-center text-base font-semibold tracking-widest tabular-nums text-[#1E3D13] focus:border-[#46B11D] focus:outline-none"
+                      onChange={(e) => {
+                        setNewPinInput(e.target.value.replace(/\D/g, "").slice(0, 4));
+                        if (pinFeedback) setPinFeedback(null);
+                      }}
+                      placeholder={showPinDigits ? "0000" : "••••"}
+                      className="min-h-[42px] w-full rounded-xl border border-[#D4E0CC] px-2 text-center text-base font-semibold tracking-[0.2em] tabular-nums text-[#1E3D13] focus:border-[#46B11D] focus:outline-none"
                     />
                   </div>
                   <div>
@@ -2251,21 +2317,31 @@ export function ParentDashboard() {
                     </label>
                     <input
                       id="pin-confirm"
-                      type="password"
+                      name="mamxu_pin_confirm"
+                      type={showPinDigits ? "text" : "password"}
                       inputMode="numeric"
+                      pattern="[0-9]*"
+                      autoComplete="new-password"
+                      data-lpignore="true"
+                      data-1p-ignore="true"
                       maxLength={4}
                       value={confirmPinInput}
-                      onChange={(e) => setConfirmPinInput(e.target.value.replace(/\D/g, ""))}
-                      placeholder="••••"
-                      className="min-h-[42px] w-full rounded-xl border border-[#D4E0CC] px-3 text-center text-base font-semibold tracking-widest tabular-nums text-[#1E3D13] focus:border-[#46B11D] focus:outline-none"
+                      onChange={(e) => {
+                        setConfirmPinInput(e.target.value.replace(/\D/g, "").slice(0, 4));
+                        if (pinFeedback) setPinFeedback(null);
+                      }}
+                      placeholder={showPinDigits ? "0000" : "••••"}
+                      className="min-h-[42px] w-full rounded-xl border border-[#D4E0CC] px-2 text-center text-base font-semibold tracking-[0.2em] tabular-nums text-[#1E3D13] focus:border-[#46B11D] focus:outline-none"
                     />
                   </div>
                 </div>
 
                 {pinFeedback && (
                   <p
-                    className={`text-xs font-medium ${
-                      pinFeedback.type === "ok" ? "text-[#2F7D12]" : "text-red-600"
+                    className={`rounded-xl px-3 py-2 text-xs font-medium ${
+                      pinFeedback.type === "ok"
+                        ? "bg-[#EBF7E3] text-[#2B6E11]"
+                        : "bg-red-50 text-red-700"
                     }`}
                     role={pinFeedback.type === "error" ? "alert" : "status"}
                   >
@@ -2275,7 +2351,7 @@ export function ParentDashboard() {
 
                 <button
                   type="submit"
-                  className="min-h-[42px] w-full cursor-pointer rounded-2xl border border-[#D4E0CC] bg-[#F7F9F4] px-4 text-sm font-semibold text-[#1E3D13] hover:bg-[#EBF2E5]"
+                  className="min-h-[42px] w-full cursor-pointer rounded-2xl border border-[#D4E0CC] bg-[#F7F9F4] px-4 text-sm font-semibold text-[#1E3D13] transition-colors hover:bg-[#EBF2E5] active:scale-[0.99]"
                 >
                   Cập nhật mã PIN
                 </button>
