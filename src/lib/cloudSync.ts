@@ -33,13 +33,28 @@ function stripVietnameseDiacritics(input: string): string {
     .replace(/Đ/g, "D");
 }
 
+export function isDefaultFamilyId(code?: string | null): boolean {
+  if (!code) return true;
+  const lower = code.trim().toLowerCase();
+  return (
+    lower === "family-default" ||
+    lower === "bapgao" ||
+    lower === "bap-gao" ||
+    lower === APP_CONFIG.defaultFamilyCode.toLowerCase()
+  );
+}
+
 export function normalizeFamilyCode(raw: string): string {
-  return stripVietnameseDiacritics(raw)
+  const cleaned = stripVietnameseDiacritics(raw)
     .trim()
-    .toUpperCase()
     .replace(/\s+/g, "-")
-    .replace(/[^A-Z0-9_-]/g, "")
+    .replace(/[^A-Za-z0-9_-]/g, "")
     .slice(0, 32);
+  const lower = cleaned.toLowerCase();
+  if (lower === "family-default" || lower === "bapgao" || lower === "bap-gao") {
+    return "family-default";
+  }
+  return cleaned.toUpperCase();
 }
 
 export function validateFamilyCode(raw: string): {
@@ -202,7 +217,7 @@ export async function fetchFamilyRow(
   error?: string;
 }> {
   try {
-    const params = new URLSearchParams({ code });
+    const params = new URLSearchParams({ familyId: code, code });
     if (since) params.set("since", since);
 
     const res = await fetch(`/api/sync/family?${params.toString()}`, {
@@ -277,7 +292,7 @@ export async function createFamilyRow(
     const res = await fetch("/api/sync/family", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ code, state, clientId }),
+      body: JSON.stringify({ familyId: code, code, state, clientId }),
       cache: "no-store",
     });
 
@@ -326,7 +341,7 @@ export async function pushFamilyState(
     const res = await fetch("/api/sync/family", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ code, state, clientId }),
+      body: JSON.stringify({ familyId: code, code, state, clientId }),
       cache: "no-store",
     });
 

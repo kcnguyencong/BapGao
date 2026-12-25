@@ -2,8 +2,8 @@ export const APP_CONFIG = {
   defaultAppName: "Mầm Xu",
   shortName: "Mầm Xu",
   defaultFamilyCode:
-    (process.env.NEXT_PUBLIC_DEFAULT_FAMILY_CODE || "BAPGAO").trim().toUpperCase() ||
-    "BAPGAO",
+    (process.env.NEXT_PUBLIC_DEFAULT_FAMILY_CODE || "family-default").trim() ||
+    "family-default",
   storageKey: "mam_xu_state_v2",
   legacyStorageKey: "heo_dat_nhiem_vu_state_v1",
   parentSessionKey: "heo_dat_parent_unlocked",

@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import { APP_CONFIG } from "@/lib/appConfig";
 import { useAppStore } from "@/context/AppStoreContext";
-import { buildFamilyInviteUrl, normalizeFamilyCode } from "@/lib/cloudSync";
+import { buildFamilyInviteUrl, isDefaultFamilyId, normalizeFamilyCode } from "@/lib/cloudSync";
 import { formatHistoryDate } from "@/lib/utils";
 
 interface CloudSyncCardProps {
@@ -48,7 +48,7 @@ export function CloudSyncCard({ onNotice }: CloudSyncCardProps) {
   const [copiedType, setCopiedType] = useState<"code" | "link" | null>(null);
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
 
-  const isDefaultFamily = familyCode === APP_CONFIG.defaultFamilyCode;
+  const isDefaultFamily = isDefaultFamilyId(familyCode);
 
   const showCopied = (type: "code" | "link", msg: string) => {
     setCopiedType(type);
