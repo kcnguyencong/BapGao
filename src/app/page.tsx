@@ -336,15 +336,11 @@ export default function ChildHomePage() {
   const hasRemainingResp = respTasksToday.some((t) => t.status === "chua_lam");
   const dailyBonusCoins =
     respTasksToday.length > 0 ? state.rewardRules.dailyBonusCoins : 0;
-  const remainingEarnCoins =
-    todoTasks
-      .filter((t) => t.type === "kiem_them")
-      .reduce((sum, t) => sum + t.rewardCoins, 0) +
-    (hasRemainingResp ? dailyBonusCoins : 0);
-  const totalEarnCoins =
-    childTasks
-      .filter((t) => t.type === "kiem_them")
-      .reduce((sum, t) => sum + t.rewardCoins, 0) + dailyBonusCoins;
+  const remainingExtraTasks = todoTasks.filter((t) => t.type === "kiem_them");
+  const remainingExtraCoins = remainingExtraTasks.reduce(
+    (sum, t) => sum + t.rewardCoins,
+    0
+  );
 
   const progressPercent = primaryGoal
     ? Math.min(
@@ -892,14 +888,16 @@ export default function ChildHomePage() {
               )}
             </div>
 
-            {/* Daily Reward Pill beneath Mascot's feet (13px) */}
+            {/* Daily Reward Pill beneath Mascot's feet (13px) — strictly uses dailyBonusCoins from config */}
             {todoCount > 0 ? (
               <div className="relative z-10 mt-1 inline-flex items-center gap-1.5 rounded-full border border-amber-200/80 bg-amber-50/90 px-3.5 py-1 text-[13px] font-medium leading-snug tabular-nums text-amber-800 shadow-2xs">
                 <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#F59E0B]" />
                 <span>
-                  {remainingEarnCoins > 0
-                    ? `Xong hết hôm nay nhận thêm +${remainingEarnCoins} xu`
-                    : `Còn ${todoCount} việc trách nhiệm hôm nay`}
+                  {hasRemainingResp && dailyBonusCoins > 0
+                    ? `Xong hết hôm nay nhận thêm +${dailyBonusCoins} xu`
+                    : !hasRemainingResp && remainingExtraCoins > 0
+                      ? `Còn ${remainingExtraTasks.length} việc kiếm thêm (+${remainingExtraCoins} xu)`
+                      : `Còn ${todoCount} việc hôm nay để giữ chuỗi`}
                 </span>
               </div>
             ) : childTasks.length === 0 && upcomingCount > 0 ? (
@@ -911,8 +909,8 @@ export default function ChildHomePage() {
               <div className="relative z-10 mt-1 inline-flex items-center gap-1.5 rounded-full border border-[#BFE2A8] bg-[#EBF7E3]/95 px-3.5 py-1 text-[13px] font-medium leading-snug tabular-nums text-[#2F7D12] shadow-2xs">
                 <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#46B11D]" />
                 <span>
-                  {totalEarnCoins > 0
-                    ? `Đã xong hết việc hôm nay (+${totalEarnCoins} xu)`
+                  {dailyBonusCoins > 0
+                    ? `Đã xong hết việc hôm nay (+${dailyBonusCoins} xu)`
                     : "Đã xong hết việc hôm nay!"}
                 </span>
               </div>

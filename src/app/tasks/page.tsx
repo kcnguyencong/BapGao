@@ -139,10 +139,6 @@ export default function ChildTasksPage() {
   const waitingCount = childTasks.filter((t) => t.status === "cho_duyet").length;
   const dailyBonusCoins =
     responsibilityTasks.length > 0 ? state.rewardRules.dailyBonusCoins : 0;
-  const totalDailyEarnCoins =
-    childTasks
-      .filter((t) => t.type === "kiem_them")
-      .reduce((sum, t) => sum + t.rewardCoins, 0) + dailyBonusCoins;
 
   const progressPct =
     totalCount > 0 ? Math.round((doneOrSubmittedCount / totalCount) * 100) : 0;
@@ -388,7 +384,7 @@ export default function ChildTasksPage() {
               >
                 <Gift className="h-4 w-4 text-[#F59E0B]" />
                 <span>
-                  {totalDailyEarnCoins > 0 ? `+${totalDailyEarnCoins} xu` : "Giữ chuỗi"}
+                  {dailyBonusCoins > 0 ? `+${dailyBonusCoins} xu` : "Giữ chuỗi"}
                 </span>
               </div>
             </div>
