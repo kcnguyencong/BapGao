@@ -1,5 +1,20 @@
 export type AvatarId = "gao" | "be_gai" | "meo" | "gau" | "tho" | "khung_long";
 
+export type MascotVariant =
+  | "default"
+  | "rat"
+  | "ox"
+  | "tiger"
+  | "cat"
+  | "dragon"
+  | "snake"
+  | "horse"
+  | "goat"
+  | "monkey"
+  | "rooster"
+  | "dog"
+  | "pig";
+
 export type TaskType = "trach_nhiem" | "kiem_them";
 
 export type TaskFrequency = "hang_ngay" | "cuoi_tuan" | "mot_lan";
@@ -43,6 +58,7 @@ export interface ChildProfile {
   id: string;
   name: string;
   avatar: AvatarId;
+  mascotVariant: MascotVariant;
   balanceCoins: number;
   streakDays: number;
   coinToVndRate: number;

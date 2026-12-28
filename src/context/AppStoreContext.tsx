@@ -36,11 +36,13 @@ import {
   DailySnapshotEntry,
   GoalItem,
   HistoryItem,
+  MascotVariant,
   RewardRulesConfig,
   TaskFrequency,
   TaskItem,
   TaskType,
 } from "@/lib/types";
+import { normalizeMascotVariant } from "@/lib/mascotVariants";
 import {
   createId,
   getActiveDayKey,
@@ -70,6 +72,7 @@ interface GoalInput {
 interface ChildInput {
   name: string;
   avatar: AvatarId;
+  mascotVariant?: MascotVariant;
   coinToVndRate: number;
   balanceCoins?: number;
 }
@@ -83,7 +86,12 @@ interface AppStoreContextValue {
   addChild: (input: ChildInput) => ChildProfile;
   updateChild: (
     childId: string,
-    updates: { name?: string; avatar?: AvatarId; coinToVndRate?: number }
+    updates: {
+      name?: string;
+      avatar?: AvatarId;
+      mascotVariant?: MascotVariant;
+      coinToVndRate?: number;
+    }
   ) => void;
   deleteChild: (childId: string) => { ok: boolean; error?: string };
   updateAppName: (appName: string) => void;
@@ -747,6 +755,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
       id: createId("child"),
       name: input.name.trim() || "Bé mới",
       avatar: input.avatar || "meo",
+      mascotVariant: normalizeMascotVariant(input.mascotVariant),
       balanceCoins: Math.max(0, Math.round(input.balanceCoins || 0)),
       streakDays: 0,
       coinToVndRate: Math.max(0, Math.round(input.coinToVndRate ?? APP_CONFIG.defaultCoinToVndRate)),
@@ -777,7 +786,12 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
   const updateChild = useCallback(
     (
       childId: string,
-      updates: { name?: string; avatar?: AvatarId; coinToVndRate?: number }
+      updates: {
+        name?: string;
+        avatar?: AvatarId;
+        mascotVariant?: MascotVariant;
+        coinToVndRate?: number;
+      }
     ) => {
       commitLocalState((prev) => ({
         ...prev,
@@ -787,6 +801,10 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
                 ...c,
                 name: updates.name !== undefined ? updates.name.trim() || c.name : c.name,
                 avatar: updates.avatar ?? c.avatar,
+                mascotVariant:
+                  updates.mascotVariant !== undefined
+                    ? normalizeMascotVariant(updates.mascotVariant)
+                    : c.mascotVariant,
                 coinToVndRate:
                   updates.coinToVndRate !== undefined
                     ? Math.max(0, Math.round(updates.coinToVndRate))

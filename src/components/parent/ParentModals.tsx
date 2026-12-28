@@ -16,10 +16,16 @@ import {
   ChildProfile,
   GoalItem,
   HistoryItem,
+  MascotVariant,
   TaskFrequency,
   TaskItem,
   TaskType,
 } from "@/lib/types";
+import {
+  getMascotVariantLabel,
+  MASCOT_VARIANT_OPTIONS,
+  normalizeMascotVariant,
+} from "@/lib/mascotVariants";
 import {
   compressImageFile,
   formatCoins,
@@ -30,6 +36,7 @@ import {
   isAfterSixAm,
 } from "@/lib/utils";
 import { AVATAR_OPTIONS, ChildAvatar } from "@/components/ChildAvatar";
+import { MamXuMascot } from "@/components/MamXuMascot";
 import { ParentModal } from "./ParentModal";
 
 /* ============================================================================
@@ -43,6 +50,7 @@ interface ChildFormModalProps {
     editingId: string | null;
     name: string;
     avatar: AvatarId;
+    mascotVariant: MascotVariant;
     coinToVndRate: number;
     initialCoins: number;
   }) => void;
@@ -56,6 +64,7 @@ export function ChildFormModal({
 }: ChildFormModalProps) {
   const [name, setName] = useState("");
   const [avatar, setAvatar] = useState<AvatarId>("meo");
+  const [mascotVariant, setMascotVariant] = useState<MascotVariant>("default");
   const [rateStr, setRateStr] = useState("1000");
   const [initialCoinsStr, setInitialCoinsStr] = useState("0");
   const [error, setError] = useState<string | null>(null);
@@ -66,11 +75,13 @@ export function ChildFormModal({
     if (editingChild) {
       setName(editingChild.name);
       setAvatar(editingChild.avatar);
+      setMascotVariant(normalizeMascotVariant(editingChild.mascotVariant));
       setRateStr(String(editingChild.coinToVndRate));
       setInitialCoinsStr(String(editingChild.balanceCoins));
     } else {
       setName("");
       setAvatar("meo");
+      setMascotVariant("default");
       setRateStr(String(APP_CONFIG.defaultCoinToVndRate));
       setInitialCoinsStr("0");
     }
@@ -93,6 +104,7 @@ export function ChildFormModal({
       editingId: editingChild ? editingChild.id : null,
       name: trimmed,
       avatar,
+      mascotVariant,
       coinToVndRate: Math.round(rate),
       initialCoins: coins,
     });
@@ -152,6 +164,52 @@ export function ChildFormModal({
                 </button>
               );
             })}
+          </div>
+        </div>
+
+        {/* Zodiac Companion Picker (Default + 12 Vietnamese Zodiac Mascot Variants) */}
+        <div>
+          <div className="mb-1.5 flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-[#1E3D13]">
+              Bạn đồng hành theo tuổi
+            </span>
+            <span className="rounded-full bg-[#EBF7E3] px-2.5 py-0.5 text-[11px] font-bold text-[#2F7D12]">
+              {getMascotVariantLabel(mascotVariant)}
+            </span>
+          </div>
+          <div className="max-h-[236px] overflow-y-auto rounded-2xl border border-[#E5ECE0] bg-[#FAFDF8] p-2">
+            <div className="grid grid-cols-3 gap-2">
+              {MASCOT_VARIANT_OPTIONS.map((opt) => {
+                const selected = mascotVariant === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setMascotVariant(opt.id)}
+                    className={`relative flex cursor-pointer flex-col items-center justify-center rounded-2xl border px-1.5 py-2 text-center transition-all ${
+                      selected
+                        ? "border-[#46B11D] bg-[#EBF7E3] shadow-2xs ring-2 ring-[#46B11D]/25"
+                        : "border-[#E5ECE0] bg-white hover:border-[#C7D7BC]"
+                    }`}
+                  >
+                    {selected && (
+                      <span className="absolute top-1.5 right-1.5 inline-flex h-4 w-4 items-center justify-center rounded-full bg-[#46B11D] text-white">
+                        <Check className="h-2.5 w-2.5" strokeWidth={3} />
+                      </span>
+                    )}
+                    <MamXuMascot
+                      size="sm"
+                      stage="sprout"
+                      variant={opt.id}
+                      className="!h-12 !w-12"
+                    />
+                    <span className="mt-1 line-clamp-1 text-[11px] font-bold leading-tight text-[#1E3D13]">
+                      {opt.label}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
 

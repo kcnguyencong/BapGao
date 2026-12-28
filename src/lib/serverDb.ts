@@ -9,6 +9,7 @@ import {
   GoalStatus,
   HistoryItem,
   HistoryType,
+  MascotVariant,
   RewardRulesConfig,
   StreakRewardRule,
   TaskFrequency,
@@ -17,6 +18,7 @@ import {
   TaskType,
   UnclaimedReward,
 } from "./types";
+import { normalizeMascotVariant } from "./mascotVariants";
 import {
   DEFAULT_REWARD_RULES,
   DEFAULT_STREAK_REWARDS,
@@ -280,17 +282,18 @@ async function writeNormalizedFamilyTx(
     const c = state.children[i];
     await client.query(
       `INSERT INTO children (
-         id, family_id, sort_order, name, avatar, balance_coins, streak_days,
+         id, family_id, sort_order, name, avatar, mascot_variant, balance_coins, streak_days,
          coin_to_vnd_rate, last_streak_date, prev_streak_date, prev_streak_days,
          is_streak_frozen, last_streak_milestone_rewarded, last_daily_bonus_date,
          last_penalty_date, streak_was_broken_notice, unclaimed_rewards
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17::jsonb)`,
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18::jsonb)`,
       [
         c.id,
         familyId,
         i,
         c.name,
         c.avatar,
+        normalizeMascotVariant(c.mascotVariant),
         c.balanceCoins,
         c.streakDays,
         c.coinToVndRate,
@@ -453,6 +456,7 @@ async function ensurePgSchemaAndMigrate(): Promise<void> {
             sort_order INTEGER NOT NULL DEFAULT 0,
             name TEXT NOT NULL,
             avatar TEXT NOT NULL DEFAULT 'gao',
+            mascot_variant TEXT NOT NULL DEFAULT 'default',
             balance_coins INTEGER NOT NULL DEFAULT 0,
             streak_days INTEGER NOT NULL DEFAULT 0,
             coin_to_vnd_rate INTEGER NOT NULL DEFAULT 1000,
@@ -562,6 +566,17 @@ async function ensurePgSchemaAndMigrate(): Promise<void> {
           `);
         }
 
+        // 3b. Safe migration: add mascot_variant column to children (preserves all existing rows)
+        await client.query(
+          `ALTER TABLE children ADD COLUMN IF NOT EXISTS mascot_variant TEXT DEFAULT 'default'`
+        );
+        await client.query(
+          `UPDATE children SET mascot_variant = 'default' WHERE mascot_variant IS NULL OR BTRIM(mascot_variant) = ''`
+        );
+        await client.query(
+          `ALTER TABLE children ALTER COLUMN mascot_variant SET NOT NULL`
+        );
+
         // 4. Performance indexes
         await client.query(
           `CREATE INDEX IF NOT EXISTS idx_children_family_id ON children (family_id, sort_order)`
@@ -669,6 +684,7 @@ async function readNormalizedFamily(
         id: string;
         name: string;
         avatar: string;
+        mascot_variant: string | null;
         balance_coins: number;
         streak_days: number;
         coin_to_vnd_rate: number;
@@ -682,7 +698,7 @@ async function readNormalizedFamily(
         streak_was_broken_notice: boolean;
         unclaimed_rewards: unknown;
       }>(
-        `SELECT id, name, avatar, balance_coins, streak_days, coin_to_vnd_rate,
+        `SELECT id, name, avatar, mascot_variant, balance_coins, streak_days, coin_to_vnd_rate,
                 last_streak_date, prev_streak_date, prev_streak_days,
                 is_streak_frozen, last_streak_milestone_rewarded, last_daily_bonus_date,
                 last_penalty_date, streak_was_broken_notice, unclaimed_rewards
@@ -767,6 +783,7 @@ async function readNormalizedFamily(
     id: r.id,
     name: r.name,
     avatar: r.avatar as AvatarId,
+    mascotVariant: normalizeMascotVariant(r.mascot_variant) as MascotVariant,
     balanceCoins: r.balance_coins,
     streakDays: r.streak_days,
     coinToVndRate: r.coin_to_vnd_rate,

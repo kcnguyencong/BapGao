@@ -44,6 +44,8 @@ import {
   getTomorrowDateKey,
 } from "@/lib/utils";
 import { ChildAvatar } from "@/components/ChildAvatar";
+import { MamXuMascot } from "@/components/MamXuMascot";
+import { getMascotVariantLabel } from "@/lib/mascotVariants";
 import { CloudSyncCard } from "@/components/CloudSyncCard";
 import { ConfirmDeleteModal } from "@/components/parent/ConfirmDeleteModal";
 import { RewardRulesCard } from "@/components/parent/RewardRulesCard";
@@ -1082,9 +1084,14 @@ export function ParentDashboard() {
                       <div className="flex min-w-0 items-center gap-3">
                         <ChildAvatar avatar={child.avatar} size="md" />
                         <div className="min-w-0">
-                          <h2 className="truncate text-base font-bold text-[#1E3D13]">
-                            Bé {child.name}
-                          </h2>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <h2 className="truncate text-base font-bold text-[#1E3D13]">
+                              Bé {child.name}
+                            </h2>
+                            <span className="inline-flex items-center gap-1 rounded-full border border-[#D4E6C8] bg-[#F2FAE9] px-2 py-0.5 text-[11px] font-semibold text-[#2F7D12]">
+                              {getMascotVariantLabel(child.mascotVariant)}
+                            </span>
+                          </div>
                           <p className="mt-0.5 text-xs font-semibold tabular-nums text-[#D97706]">
                             {formatCoins(child.balanceCoins)}{" "}
                             <span className="font-normal text-[#64748B]">
@@ -1098,6 +1105,12 @@ export function ParentDashboard() {
                           </p>
                         </div>
                       </div>
+                      <MamXuMascot
+                        size="sm"
+                        stage="sprout"
+                        variant={child.mascotVariant}
+                        className="shrink-0"
+                      />
                     </div>
 
                     {/* Freeze streak toggle right on child card */}
@@ -1929,6 +1942,7 @@ export function ParentDashboard() {
             updateChild(payload.editingId, {
               name: payload.name,
               avatar: payload.avatar,
+              mascotVariant: payload.mascotVariant,
               coinToVndRate: payload.coinToVndRate,
             });
             showNotice(`Đã cập nhật hồ sơ bé ${payload.name}.`);
@@ -1936,6 +1950,7 @@ export function ParentDashboard() {
             addChild({
               name: payload.name,
               avatar: payload.avatar,
+              mascotVariant: payload.mascotVariant,
               coinToVndRate: payload.coinToVndRate,
               balanceCoins: payload.initialCoins,
             });

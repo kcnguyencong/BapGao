@@ -319,6 +319,7 @@ export default function ChildTasksPage() {
               <MamXuMascot
                 size="lg"
                 stage={mascotStage}
+                variant={activeChild.mascotVariant}
                 celebrating={allDoneToday}
                 className="!h-[144px] !w-[144px]"
               />

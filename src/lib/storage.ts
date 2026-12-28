@@ -11,6 +11,7 @@ import {
   RewardRulesConfig,
   StreakRewardRule,
 } from "./types";
+import { normalizeMascotVariant } from "./mascotVariants";
 import {
   createId,
   daysBetweenDateKeys,
@@ -149,6 +150,7 @@ export function normalizeAppState(raw: unknown): AppState | null {
         id: typeof c.id === "string" && c.id ? c.id : `child-${idx + 1}`,
         name: typeof c.name === "string" && c.name.trim() ? c.name.trim() : `Bé ${idx + 1}`,
         avatar: (typeof c.avatar === "string" ? c.avatar : "gao") as AvatarId,
+        mascotVariant: normalizeMascotVariant(c.mascotVariant ?? c.mascot_variant),
         balanceCoins:
           typeof c.balanceCoins === "number" && Number.isFinite(c.balanceCoins)
             ? Math.max(0, Math.round(c.balanceCoins))

@@ -808,6 +808,7 @@ export default function ChildHomePage() {
                 <MamXuMascot
                   size="hero"
                   stage={mascotStage}
+                  variant={activeChild.mascotVariant}
                   celebrating={celebrationPhase === "cheering"}
                 />
               </button>
@@ -1013,6 +1014,7 @@ export default function ChildHomePage() {
             goals={childGoals}
             balanceCoins={effectiveDisplayBalance}
             childName={activeChild.name}
+            mascotVariant={activeChild.mascotVariant}
             onOpenWishlist={() => setIsWishlistOpen(true)}
           />
         </main>

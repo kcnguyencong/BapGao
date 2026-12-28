@@ -15,7 +15,7 @@ import {
   Target,
   Trophy,
 } from "lucide-react";
-import { GoalItem } from "@/lib/types";
+import { GoalItem, MascotVariant } from "@/lib/types";
 import { formatCoins } from "@/lib/utils";
 import { getMascotStage, MamXuMascot } from "@/components/MamXuMascot";
 
@@ -23,6 +23,7 @@ interface MilestonePathViewProps {
   goals: GoalItem[];
   balanceCoins: number;
   childName: string;
+  mascotVariant?: MascotVariant;
   onOpenWishlist: () => void;
 }
 
@@ -84,6 +85,7 @@ export function MilestonePathView({
   goals,
   balanceCoins,
   childName,
+  mascotVariant = "default",
   onOpenWishlist,
 }: MilestonePathViewProps) {
   // Put primary goal first, followed by other approved active goals
@@ -118,7 +120,7 @@ export function MilestonePathView({
         <div className="moss-hero-card rounded-3xl p-5 text-white shadow-sm">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-              <MamXuMascot size="sm" />
+              <MamXuMascot size="sm" variant={mascotVariant} />
               <div>
                 <h2 className="text-base font-bold">Lộ trình của {childName}</h2>
                 <p className="mt-0.5 text-xs font-normal text-[#CBE4BC]">
@@ -376,6 +378,7 @@ export function MilestonePathView({
                         <MamXuMascot
                           size="sm"
                           stage={mascotStage}
+                          variant={mascotVariant}
                           celebrating={isGoalReady && Boolean(node.isFinal)}
                         />
                       </div>
