@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { APP_CONFIG } from "@/lib/appConfig";
 import { AppStoreProvider } from "@/context/AppStoreContext";
 import { PwaRegistrar } from "@/components/PwaRegistrar";
+import { PullToRefresh } from "@/components/PullToRefresh";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -51,7 +52,7 @@ export default function RootLayout({
         <AppStoreProvider>
           <PwaRegistrar />
           <div className="relative mx-auto min-h-dvh w-full max-w-[430px] bg-[#F7F9F4] sm:my-4 sm:min-h-[calc(100dvh-2rem)] sm:rounded-[38px] sm:border sm:border-[#DCE6D5] sm:shadow-[0_22px_60px_-24px_rgba(30,61,19,0.22)] overflow-x-clip">
-            {children}
+            <PullToRefresh>{children}</PullToRefresh>
           </div>
         </AppStoreProvider>
       </body>

@@ -6,9 +6,16 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   const info = getDbProviderInfo();
-  return NextResponse.json(info, {
-    headers: {
-      "Cache-Control": "no-store, max-age=0",
-    },
-  });
+  const buildId =
+    process.env.VERCEL_DEPLOYMENT_ID ||
+    process.env.VERCEL_GIT_COMMIT_SHA ||
+    "local";
+  return NextResponse.json(
+    { ...info, buildId },
+    {
+      headers: {
+        "Cache-Control": "no-store, max-age=0",
+      },
+    }
+  );
 }
