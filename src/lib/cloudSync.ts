@@ -186,9 +186,25 @@ export function saveLastSyncedAt(iso: string | null): void {
   }
 }
 
+const FETCH_TIMEOUT_MS = 8000;
+
+async function fetchWithTimeout(
+  input: string,
+  init: RequestInit = {},
+  timeoutMs = FETCH_TIMEOUT_MS
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(input, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function checkCloudSyncStatus(): Promise<CloudProviderStatus> {
   try {
-    const res = await fetch("/api/sync/status", {
+    const res = await fetchWithTimeout("/api/sync/status", {
       method: "GET",
       cache: "no-store",
     });
@@ -220,7 +236,7 @@ export async function fetchFamilyRow(
     const params = new URLSearchParams({ familyId: code, code });
     if (since) params.set("since", since);
 
-    const res = await fetch(`/api/sync/family?${params.toString()}`, {
+    const res = await fetchWithTimeout(`/api/sync/family?${params.toString()}`, {
       method: "GET",
       cache: "no-store",
     });
@@ -289,7 +305,7 @@ export async function createFamilyRow(
   error?: string;
 }> {
   try {
-    const res = await fetch("/api/sync/family", {
+    const res = await fetchWithTimeout("/api/sync/family", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ familyId: code, code, state, clientId }),
@@ -338,7 +354,7 @@ export async function pushFamilyState(
   clientId: string
 ): Promise<{ updatedAt: string | null; error?: string }> {
   try {
-    const res = await fetch("/api/sync/family", {
+    const res = await fetchWithTimeout("/api/sync/family", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ familyId: code, code, state, clientId }),

@@ -1,4 +1,4 @@
-const CACHE_NAME = "mam-xu-v5";
+const CACHE_NAME = "mam-xu-v6";
 const PRECACHE_URLS = [
   "/manifest.json",
   "/icons/icon.svg",

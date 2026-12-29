@@ -1,25 +1,79 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Check, RefreshCw, WifiOff } from "lucide-react";
+import { AlertCircle, Check, RefreshCw, WifiOff } from "lucide-react";
 import { useAppStore } from "@/context/AppStoreContext";
 
-type PtrPhase = "idle" | "pulling" | "ready" | "refreshing" | "updating" | "done" | "offline";
+type PtrPhase =
+  | "idle"
+  | "pulling"
+  | "ready"
+  | "refreshing"
+  | "updating"
+  | "done"
+  | "error"
+  | "offline";
 
 const PULL_THRESHOLD = 62;
 const MAX_PULL = 96;
 const DEADZONE = 8;
+const SYNC_TIMEOUT_MS = 5000;
+const STATUS_TIMEOUT_MS = 3000;
+const HARD_WATCHDOG_MS = 6500;
+
+function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return new Promise<T>((resolve) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        resolve(fallback);
+      }
+    }, ms);
+
+    promise
+      .then((value) => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          resolve(value);
+        }
+      })
+      .catch(() => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          resolve(fallback);
+        }
+      });
+  });
+}
+
+async function fetchBuildIdWithTimeout(timeoutMs: number): Promise<string | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(`/api/sync/status?_t=${Date.now()}`, {
+      cache: "no-store",
+      signal: controller.signal,
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { buildId?: string } | null;
+    return typeof data?.buildId === "string" ? data.buildId : null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 function isInsideIgnoredArea(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
-  if (
+  return Boolean(
     target.closest(
       '[role="dialog"], [aria-modal="true"], [data-ptr-ignore="true"], input, textarea, select'
     )
-  ) {
-    return true;
-  }
-  return false;
+  );
 }
 
 function hasScrolledAncestor(target: EventTarget | null): boolean {
@@ -59,6 +113,16 @@ export function PullToRefresh({ children }: { children: React.ReactNode }) {
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const gestureLockRef = useRef<"none" | "vertical_pull" | "ignored">("none");
   const resetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const watchdogTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const refreshRunIdRef = useRef(0);
+
+  // Keep latest store callbacks in refs so touch listeners never need to rebind mid-refresh
+  const syncNowRef = useRef(syncNow);
+  const isCloudConfiguredRef = useRef(isCloudConfigured);
+  useEffect(() => {
+    syncNowRef.current = syncNow;
+    isCloudConfiguredRef.current = isCloudConfigured;
+  }, [syncNow, isCloudConfigured]);
 
   const [phase, setPhase] = useState<PtrPhase>("idle");
   const [pullDistance, setPullDistance] = useState(0);
@@ -73,101 +137,127 @@ export function PullToRefresh({ children }: { children: React.ReactNode }) {
     setPullDistance(dist);
   }, []);
 
+  const clearTimers = useCallback(() => {
+    if (resetTimerRef.current) {
+      clearTimeout(resetTimerRef.current);
+      resetTimerRef.current = null;
+    }
+    if (watchdogTimerRef.current) {
+      clearTimeout(watchdogTimerRef.current);
+      watchdogTimerRef.current = null;
+    }
+  }, []);
+
   // Capture initial deployment buildId once on mount so we can detect new Vercel deploys
   useEffect(() => {
     let active = true;
-    fetch("/api/sync/status", { cache: "no-store" })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { buildId?: string } | null) => {
-        if (active && data?.buildId) {
-          initialBuildIdRef.current = data.buildId;
-        }
-      })
-      .catch(() => {});
+    fetchBuildIdWithTimeout(4000).then((id) => {
+      if (active && id) {
+        initialBuildIdRef.current = id;
+      }
+    });
     return () => {
       active = false;
     };
   }, []);
 
   useEffect(() => {
-    return () => {
+    return () => clearTimers();
+  }, [clearTimers]);
+
+  const scheduleHide = useCallback(
+    (delayMs: number) => {
       if (resetTimerRef.current) clearTimeout(resetTimerRef.current);
-    };
-  }, []);
+      resetTimerRef.current = setTimeout(() => {
+        updatePhase("idle");
+        updatePull(0);
+      }, delayMs);
+    },
+    [updatePhase, updatePull]
+  );
 
   const performRefresh = useCallback(async () => {
-    if (resetTimerRef.current) {
-      clearTimeout(resetTimerRef.current);
-      resetTimerRef.current = null;
-    }
+    clearTimers();
+    const runId = ++refreshRunIdRef.current;
 
     if (typeof navigator !== "undefined" && !navigator.onLine) {
       updatePhase("offline");
       updatePull(52);
-      resetTimerRef.current = setTimeout(() => {
-        updatePhase("idle");
-        updatePull(0);
-      }, 1100);
+      scheduleHide(1100);
       return;
     }
 
     updatePhase("refreshing");
     updatePull(52);
 
+    // Ironclad watchdog: guarantees spinner can NEVER get stuck on iOS Safari
+    watchdogTimerRef.current = setTimeout(() => {
+      if (refreshRunIdRef.current === runId && phaseRef.current === "refreshing") {
+        updatePhase("error");
+        scheduleHide(1200);
+      }
+    }, HARD_WATCHDOG_MS);
+
     const startedAt = Date.now();
-    let hasNewDeployment = false;
+    let syncResult: { ok: boolean; timedOut?: boolean } = { ok: true };
+    let buildChanged = false;
 
     try {
-      // 1. Pull/push latest family data from Neon Postgres
-      const syncPromise = isCloudConfigured
-        ? syncNow().catch(() => ({ ok: false }))
-        : Promise.resolve({ ok: true });
+      // Fire-and-forget SW update check (NEVER awaited — iOS WebKit reg.update() can hang!)
+      if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+        navigator.serviceWorker
+          .getRegistration()
+          .then((reg) => {
+            if (reg) void reg.update().catch(() => {});
+          })
+          .catch(() => {});
+      }
 
-      // 2. Check Service Worker for updates
-      const swPromise =
-        typeof navigator !== "undefined" && "serviceWorker" in navigator
-          ? navigator.serviceWorker
-              .getRegistration()
-              .then(async (reg) => {
-                if (!reg) return false;
-                await reg.update().catch(() => {});
-                return Boolean(reg.waiting || reg.installing);
-              })
-              .catch(() => false)
-          : Promise.resolve(false);
+      // 1. Pull/push latest family data from Neon DB with strict 5s timeout
+      const syncPromise = isCloudConfiguredRef.current
+        ? withTimeout(
+            syncNowRef.current().then((r) => ({ ok: r.ok, timedOut: false })),
+            SYNC_TIMEOUT_MS,
+            { ok: false, timedOut: true }
+          )
+        : Promise.resolve({ ok: true, timedOut: false });
 
-      // 3. Check if Vercel deployed a newer buildId than the currently loaded page
-      const buildCheckPromise = fetch("/api/sync/status", { cache: "no-store" })
-        .then((res) => (res.ok ? res.json() : null))
-        .then((data: { buildId?: string } | null) => {
-          const remoteId = data?.buildId;
-          if (!remoteId) return false;
-          if (!initialBuildIdRef.current) {
-            initialBuildIdRef.current = remoteId;
-            return false;
-          }
-          return remoteId !== "local" && remoteId !== initialBuildIdRef.current;
-        })
-        .catch(() => false);
+      // 2. Check Vercel deployment buildId with strict 3s AbortController timeout
+      const buildPromise = fetchBuildIdWithTimeout(STATUS_TIMEOUT_MS).then((remoteId) => {
+        if (!remoteId) return false;
+        if (!initialBuildIdRef.current) {
+          initialBuildIdRef.current = remoteId;
+          return false;
+        }
+        return remoteId !== "local" && remoteId !== initialBuildIdRef.current;
+      });
 
-      const [, swHasUpdate, buildChanged] = await Promise.all([
-        syncPromise,
-        swPromise,
-        buildCheckPromise,
-      ]);
-
-      hasNewDeployment = Boolean(swHasUpdate || buildChanged);
+      const [syncRes, hasNewBuild] = await Promise.all([syncPromise, buildPromise]);
+      syncResult = syncRes;
+      buildChanged = hasNewBuild;
     } catch {
-      // Keep UX smooth even if a check fails
+      syncResult = { ok: false };
+    } finally {
+      if (watchdogTimerRef.current) {
+        clearTimeout(watchdogTimerRef.current);
+        watchdogTimerRef.current = null;
+      }
     }
 
-    // Ensure spinner stays visible briefly so feedback feels intentional
+    // Ignore stale run if watchdog already finalized it
+    if (refreshRunIdRef.current !== runId || phaseRef.current !== "refreshing") {
+      return;
+    }
+
+    // Keep spinner visible at least 420ms so animation feels smooth
     const elapsed = Date.now() - startedAt;
-    if (elapsed < 450) {
-      await new Promise((resolve) => setTimeout(resolve, 450 - elapsed));
+    if (elapsed < 420) {
+      await new Promise((resolve) => setTimeout(resolve, 420 - elapsed));
     }
 
-    if (hasNewDeployment) {
+    if (refreshRunIdRef.current !== runId) return;
+
+    if (buildChanged) {
       updatePhase("updating");
       resetTimerRef.current = setTimeout(() => {
         window.location.reload();
@@ -175,12 +265,15 @@ export function PullToRefresh({ children }: { children: React.ReactNode }) {
       return;
     }
 
+    if (!syncResult.ok) {
+      updatePhase("error");
+      scheduleHide(1300);
+      return;
+    }
+
     updatePhase("done");
-    resetTimerRef.current = setTimeout(() => {
-      updatePhase("idle");
-      updatePull(0);
-    }, 800);
-  }, [isCloudConfigured, syncNow, updatePhase, updatePull]);
+    scheduleHide(850);
+  }, [clearTimers, scheduleHide, updatePhase, updatePull]);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -242,7 +335,6 @@ export function PullToRefresh({ children }: { children: React.ReactNode }) {
           return;
         }
 
-        // Prevent iOS Safari rubber-band bounce while actively pulling down
         if (e.cancelable) {
           e.preventDefault();
         }
@@ -317,7 +409,7 @@ export function PullToRefresh({ children }: { children: React.ReactNode }) {
           className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-2 text-xs font-bold shadow-md backdrop-blur-md transition-colors ${
             phase === "done"
               ? "border-[#BFE2A8] bg-[#EBF7E3]/95 text-[#2F7D12]"
-              : phase === "offline"
+              : phase === "offline" || phase === "error"
                 ? "border-amber-200 bg-amber-50/95 text-amber-800"
                 : phase === "ready" || isSpinning
                   ? "border-[#9CD67A] bg-white/95 text-[#1E3D13]"
@@ -330,6 +422,8 @@ export function PullToRefresh({ children }: { children: React.ReactNode }) {
             </span>
           ) : phase === "offline" ? (
             <WifiOff className="h-3.5 w-3.5 text-amber-600" />
+          ) : phase === "error" ? (
+            <AlertCircle className="h-3.5 w-3.5 text-amber-600" />
           ) : (
             <RefreshCw
               className={`h-3.5 w-3.5 text-[#46B11D] ${isSpinning ? "animate-spin" : ""}`}
@@ -351,7 +445,9 @@ export function PullToRefresh({ children }: { children: React.ReactNode }) {
                     ? "Đã cập nhật mới nhất!"
                     : phase === "offline"
                       ? "Đang ngoại tuyến"
-                      : "Kéo xuống để làm mới"}
+                      : phase === "error"
+                        ? "Mạng chậm, thử kéo lại nhé"
+                        : "Kéo xuống để làm mới"}
           </span>
         </div>
       </div>
